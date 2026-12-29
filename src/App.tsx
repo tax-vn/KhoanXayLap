@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   BookOpen,
   Building2,
@@ -39,9 +40,16 @@ import {
   defaultStorageAdapter,
   sanitizeWorkspaceData,
 } from './storage/storageAdapter';
+import { auth, googleProvider } from './firebase';
+import {
+  loadCloudWorkspace,
+  type SyncedIndex,
+  syncWorkspaceToCloud,
+} from './storage/firestoreSync';
 import { OverviewView } from './components/OverviewView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { CloudAuthControl, type CloudSyncState } from './components/CloudAuthControl';
 
 const WorkersView = lazy(() =>
   import('./components/WorkersView').then((m) => ({ default: m.WorkersView }))
@@ -99,16 +107,35 @@ const ViewLoadingFallback: React.FC = () => (
   </div>
 );
 
+function formatSyncTime(): string {
+  return new Date().toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceStore | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [showSettings, setShowSettings] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncState, setSyncState] = useState<CloudSyncState>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const workspaceRef = useRef<WorkspaceStore | null>(null);
   const undoSnapshotRef = useRef<WorkspaceStore | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const syncedIndexRef = useRef<SyncedIndex | null>(null);
+  const syncedUidRef = useRef<string | null>(null);
 
-  const notify = (text: string, undoSnapshot?: WorkspaceStore) => {
+  workspaceRef.current = workspace;
+
+  const notify = useCallback((text: string, undoSnapshot?: WorkspaceStore) => {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
@@ -118,18 +145,167 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
     }, undoSnapshot ? 6000 : 3600);
-  };
+  }, []);
 
+  const reportCloudError = useCallback(
+    (err: unknown) => {
+      setSyncState('error');
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('Quota exceeded')) {
+        notify('Đã hết hạn mức Firestore miễn phí trong ngày (tự động cấp lại ngày mai). Dữ liệu vẫn được lưu an toàn trên máy.');
+      } else {
+        notify('Không thể đồng bộ lên Firebase Cloud lúc này. Dữ liệu vẫn được lưu cục bộ an toàn.');
+      }
+    },
+    [notify]
+  );
+
+  // Load local workspace first for instant offline-first boot
   useEffect(() => {
     defaultStorageAdapter.loadWorkspace().then((loaded) => {
       setWorkspace(loaded);
     });
     return () => {
-      if (toastTimerRef.current) {
-        window.clearTimeout(toastTimerRef.current);
-      }
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     };
   }, []);
+
+  // Firebase Auth Readiness Gate
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        syncedIndexRef.current = null;
+        syncedUidRef.current = null;
+        setSyncState('idle');
+        setLastSyncedAt(null);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  // Load or bootstrap cloud workspace once user is authenticated and local store is ready
+  const authUid = authUser?.uid ?? null;
+  const authDisplayName = authUser?.displayName ?? authUser?.email ?? '';
+  const hasLocalWorkspace = Boolean(workspace);
+
+  useEffect(() => {
+    if (!authReady || !authUid || !hasLocalWorkspace) return;
+    if (syncedUidRef.current === authUid) return;
+
+    let cancelled = false;
+    syncedUidRef.current = authUid;
+    setSyncState('loading');
+
+    (async () => {
+      try {
+        const cloud = await loadCloudWorkspace(authUid);
+        if (cancelled) return;
+
+        if (cloud) {
+          syncedIndexRef.current = cloud.index;
+          setWorkspace(cloud.store);
+          void defaultStorageAdapter.saveWorkspace(cloud.store);
+          setSyncState('synced');
+          setLastSyncedAt(formatSyncTime());
+          notify('Đã tải dữ liệu doanh nghiệp từ Firebase Cloud.');
+        } else if (workspaceRef.current) {
+          setSyncState('syncing');
+          const res = await syncWorkspaceToCloud(
+            authUid,
+            authDisplayName,
+            workspaceRef.current,
+            null
+          );
+          if (cancelled) return;
+          syncedIndexRef.current = res.index;
+          setSyncState('synced');
+          setLastSyncedAt(formatSyncTime());
+          notify('Đã sao lưu toàn bộ dữ liệu hiện tại lên Firebase Cloud.');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          syncedUidRef.current = null;
+          reportCloudError(err);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, authUid, authDisplayName, hasLocalWorkspace, notify, reportCloudError]);
+
+  const scheduleCloudSync = useCallback(
+    (nextStore: WorkspaceStore) => {
+      if (!authUser || !authUser.emailVerified) return;
+      if (syncTimerRef.current) {
+        window.clearTimeout(syncTimerRef.current);
+      }
+      setSyncState('syncing');
+      const uid = authUser.uid;
+      const name = authUser.displayName || authUser.email || '';
+      syncTimerRef.current = window.setTimeout(async () => {
+        try {
+          const res = await syncWorkspaceToCloud(uid, name, nextStore, syncedIndexRef.current);
+          syncedIndexRef.current = res.index;
+          setSyncState('synced');
+          setLastSyncedAt(formatSyncTime());
+        } catch (err) {
+          reportCloudError(err);
+        }
+      }, 1200);
+    },
+    [authUser, reportCloudError]
+  );
+
+  const handleGoogleSignIn = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      notify('Không thể đăng nhập Google. Vui lòng cho phép cửa sổ bật lên (popup) và thử lại.');
+    }
+  };
+
+  const handleGoogleSignOut = async () => {
+    try {
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      await signOut(auth);
+      notify('Đã đăng xuất Google. Dữ liệu vẫn được giữ lại cục bộ trên trình duyệt.');
+    } catch {
+      notify('Có lỗi khi đăng xuất tài khoản.');
+    }
+  };
+
+  const handleManualCloudSync = async () => {
+    if (!authUser || !workspaceRef.current) return;
+    if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+    setSyncState('syncing');
+    try {
+      const res = await syncWorkspaceToCloud(
+        authUser.uid,
+        authUser.displayName || authUser.email || '',
+        workspaceRef.current,
+        syncedIndexRef.current
+      );
+      syncedIndexRef.current = res.index;
+      setSyncState('synced');
+      setLastSyncedAt(formatSyncTime());
+      notify(
+        res.writtenCount + res.deletedCount === 0
+          ? 'Dữ liệu trên máy và Firebase Cloud đã khớp 100%.'
+          : `Đã đồng bộ Cloud (${res.writtenCount} mục cập nhật, ${res.deletedCount} mục xóa).`
+      );
+    } catch (err) {
+      reportCloudError(err);
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -165,6 +341,7 @@ export default function App() {
   const commitWorkspace = (next: WorkspaceStore) => {
     setWorkspace(next);
     void defaultStorageAdapter.saveWorkspace(next);
+    scheduleCloudSync(next);
   };
 
   const handleUndo = () => {
@@ -622,8 +799,17 @@ export default function App() {
           })}
         </nav>
 
-        {/* Footer PWA Install + Settings & Backup Trigger */}
+        {/* Footer Cloud Auth + PWA Install + Settings & Backup Trigger */}
         <div className="p-3 border-t border-slate-800 space-y-2">
+          <CloudAuthControl
+            user={authUser}
+            authReady={authReady}
+            syncState={syncState}
+            lastSyncedAt={lastSyncedAt}
+            onSignIn={handleGoogleSignIn}
+            onSignOut={handleGoogleSignOut}
+            onSyncNow={handleManualCloudSync}
+          />
           <PWAInstallButton variant="sidebar" />
           <button
             type="button"
@@ -698,6 +884,15 @@ export default function App() {
               })}
             </nav>
             <div className="p-3 border-t border-slate-800 space-y-2">
+              <CloudAuthControl
+                user={authUser}
+                authReady={authReady}
+                syncState={syncState}
+                lastSyncedAt={lastSyncedAt}
+                onSignIn={handleGoogleSignIn}
+                onSignOut={handleGoogleSignOut}
+                onSyncNow={handleManualCloudSync}
+              />
               <PWAInstallButton variant="sidebar" />
               <button
                 type="button"

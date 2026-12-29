@@ -1,0 +1,381 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Phase 3: Reusable Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]*$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function hasValidParentCompany(userId, companyId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/companies/$(companyId)) &&
+        get(/databases/$(database)/documents/users/$(userId)/companies/$(companyId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Phase 4: Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // =========================================================================
+    function isValidUserWorkspaceMeta(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'activeCompanyId', 'version', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'displayName', 'activeCompanyId', 'version', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidString(data.displayName, 0, 120) &&
+        isValidOptionalId(data.activeCompanyId) &&
+        data.version is int && data.version >= 1 && data.version <= 100 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompanyDoc(data, userId, companyId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'mst', 'name', 'address', 'representative', 'repTitle',
+          'bankAccount', 'bankName', 'fiscalYear', 'pitDeductionAnnual',
+          'accountingStandard', 'planId', 'targetAnnualBudget', 'defaultTaxMethod',
+          'paymentMethod', 'isLocked', 'lockedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'mst', 'name', 'address', 'representative', 'repTitle',
+          'bankAccount', 'bankName', 'fiscalYear', 'pitDeductionAnnual',
+          'accountingStandard', 'planId', 'targetAnnualBudget', 'defaultTaxMethod',
+          'paymentMethod', 'isLocked', 'lockedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == companyId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidString(data.mst, 1, 20) &&
+        isValidString(data.name, 1, 240) &&
+        isValidString(data.address, 0, 360) &&
+        isValidString(data.representative, 0, 120) &&
+        isValidString(data.repTitle, 0, 80) &&
+        isValidString(data.bankAccount, 0, 40) &&
+        isValidString(data.bankName, 0, 160) &&
+        data.fiscalYear is int && data.fiscalYear >= 2020 && data.fiscalYear <= 2099 &&
+        data.pitDeductionAnnual is number && data.pitDeductionAnnual >= 0 && data.pitDeductionAnnual <= 10000000000 &&
+        data.accountingStandard in ['TT133', 'TT99'] &&
+        isValidId(data.planId) &&
+        data.targetAnnualBudget is number && data.targetAnnualBudget >= 0 && data.targetAnnualBudget <= 1000000000000 &&
+        data.defaultTaxMethod in ['KHAU_TRU_10', 'CAM_KET_08'] &&
+        data.paymentMethod in ['CHUYEN_KHOAN_CA_NHAN', 'CHUYEN_KHOAN_TO_TRUONG', 'TIEN_MAT'] &&
+        data.isLocked is bool &&
+        isValidString(data.lockedAt, 0, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerDoc(data, userId, companyId, workerId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'companyId', 'code', 'fullName', 'role', 'cccd',
+          'cccdIssueDate', 'cccdIssuePlace', 'mstCaNhan', 'address',
+          'bankAccount', 'bankName', 'baseDailyRate', 'weightFactor', 'isActive',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'companyId', 'code', 'fullName', 'role', 'cccd',
+          'cccdIssueDate', 'cccdIssuePlace', 'mstCaNhan', 'address',
+          'bankAccount', 'bankName', 'baseDailyRate', 'weightFactor', 'isActive',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == workerId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidId(data.companyId) &&
+        data.companyId == companyId &&
+        isValidString(data.code, 1, 32) &&
+        isValidString(data.fullName, 1, 120) &&
+        data.role in ['TO_TRUONG', 'THO_CHINH', 'THO_PHU'] &&
+        isValidString(data.cccd, 0, 20) &&
+        isValidString(data.cccdIssueDate, 0, 20) &&
+        isValidString(data.cccdIssuePlace, 0, 200) &&
+        isValidString(data.mstCaNhan, 0, 20) &&
+        isValidString(data.address, 0, 320) &&
+        isValidString(data.bankAccount, 0, 40) &&
+        isValidString(data.bankName, 0, 160) &&
+        data.baseDailyRate is number && data.baseDailyRate >= 0 && data.baseDailyRate <= 50000000 &&
+        data.weightFactor is number && data.weightFactor > 0 && data.weightFactor <= 10 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBatchesArray(batches) {
+      return batches is list &&
+        batches.size() <= 24 &&
+        (batches.size() == 0 || batches[0] is map);
+    }
+
+    function isValidProjectDoc(data, userId, companyId, projectId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'companyId', 'code', 'name', 'location',
+          'contractNumber', 'contractDate', 'startDate', 'endDate',
+          'outputInvoiceDate', 'allocatedBudget', 'siteManager', 'teamLeaderId',
+          'batches', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'companyId', 'code', 'name', 'location',
+          'contractNumber', 'contractDate', 'startDate', 'endDate',
+          'outputInvoiceDate', 'allocatedBudget', 'siteManager', 'teamLeaderId',
+          'batches', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == projectId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidId(data.companyId) &&
+        data.companyId == companyId &&
+        isValidString(data.code, 1, 32) &&
+        isValidString(data.name, 1, 240) &&
+        isValidString(data.location, 0, 320) &&
+        isValidString(data.contractNumber, 0, 80) &&
+        isValidString(data.contractDate, 0, 20) &&
+        isValidString(data.startDate, 0, 20) &&
+        isValidString(data.endDate, 0, 20) &&
+        isValidString(data.outputInvoiceDate, 0, 20) &&
+        data.allocatedBudget is number && data.allocatedBudget >= 0 && data.allocatedBudget <= 1000000000000 &&
+        isValidString(data.siteManager, 0, 120) &&
+        isValidOptionalId(data.teamLeaderId) &&
+        isValidBatchesArray(data.batches) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks (Every Collection in firebase-blueprint.json)
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserWorkspaceMeta(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserWorkspaceMeta(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update Workspace Preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'activeCompanyId', 'version', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // Companies Subcollection (Master Gate checks parent /users/{userId})
+      match /companies/{companyId} {
+        allow get: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(companyId) &&
+          hasValidParentUser(userId);
+
+        allow list: if isVerifiedOwner(userId) &&
+          existing().ownerId == request.auth.uid &&
+          hasValidParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(companyId) &&
+          isValidCompanyDoc(incoming(), userId, companyId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(companyId) &&
+          isValidCompanyDoc(incoming(), userId, companyId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action 1: Toggle Fiscal Year Lock State
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'isLocked', 'lockedAt', 'updatedAt'
+              ])
+            ) ||
+            // Action 2: Update Company Profile or Unlocked Fiscal Plan
+            (
+              existing().isLocked == false &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'mst', 'name', 'address', 'representative', 'repTitle',
+                'bankAccount', 'bankName', 'fiscalYear', 'pitDeductionAnnual',
+                'accountingStandard', 'planId', 'targetAnnualBudget',
+                'defaultTaxMethod', 'paymentMethod', 'isLocked', 'lockedAt', 'updatedAt'
+              ])
+            ) ||
+            // Action 3: Update Company Display Profile / Accounting Standard while Locked
+            (
+              existing().isLocked == true &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'mst', 'name', 'address', 'representative', 'repTitle',
+                'bankAccount', 'bankName', 'accountingStandard', 'updatedAt'
+              ])
+            )
+          ) &&
+          hasValidParentUser(userId);
+
+        allow delete: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(companyId) &&
+          hasValidParentUser(userId);
+
+        // Workers Subcollection (PII strictly isolated + Master Gate checks parent Company)
+        match /workers/{workerId} {
+          allow get: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(workerId) &&
+            hasValidParentCompany(userId, companyId);
+
+          allow list: if isVerifiedOwner(userId) &&
+            existing().ownerId == request.auth.uid &&
+            existing().companyId == companyId &&
+            hasValidParentCompany(userId, companyId);
+
+          allow create: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(workerId) &&
+            isValidWorkerDoc(incoming(), userId, companyId, workerId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            hasValidParentCompany(userId, companyId);
+
+          allow update: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(workerId) &&
+            isValidWorkerDoc(incoming(), userId, companyId, workerId) &&
+            incoming().id == existing().id &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().companyId == existing().companyId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            (
+              // Action: Update Worker Profile
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'code', 'fullName', 'role', 'cccd', 'cccdIssueDate', 'cccdIssuePlace',
+                'mstCaNhan', 'address', 'bankAccount', 'bankName',
+                'baseDailyRate', 'weightFactor', 'isActive', 'updatedAt'
+              ])
+            ) &&
+            hasValidParentCompany(userId, companyId);
+
+          allow delete: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(workerId) &&
+            hasValidParentCompany(userId, companyId);
+        }
+
+        // Projects Subcollection (Master Gate checks parent Company)
+        match /projects/{projectId} {
+          allow get: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(projectId) &&
+            hasValidParentCompany(userId, companyId);
+
+          allow list: if isVerifiedOwner(userId) &&
+            existing().ownerId == request.auth.uid &&
+            existing().companyId == companyId &&
+            hasValidParentCompany(userId, companyId);
+
+          allow create: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(projectId) &&
+            isValidProjectDoc(incoming(), userId, companyId, projectId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            hasValidParentCompany(userId, companyId);
+
+          allow update: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(projectId) &&
+            isValidProjectDoc(incoming(), userId, companyId, projectId) &&
+            incoming().id == existing().id &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().companyId == existing().companyId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            (
+              // Action: Update Project Metadata or Distribution Batches
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'code', 'name', 'location', 'contractNumber', 'contractDate',
+                'startDate', 'endDate', 'outputInvoiceDate', 'allocatedBudget',
+                'siteManager', 'teamLeaderId', 'batches', 'updatedAt'
+              ])
+            ) &&
+            hasValidParentCompany(userId, companyId);
+
+          allow delete: if isVerifiedOwner(userId) &&
+            isValidId(userId) &&
+            isValidId(companyId) &&
+            isValidId(projectId) &&
+            hasValidParentCompany(userId, companyId);
+        }
+      }
+    }
+  }
+}

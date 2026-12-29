@@ -1,0 +1,458 @@
+{
+  "entities": {
+    "UserWorkspaceMeta": {
+      "title": "UserWorkspaceMeta",
+      "description": "Root workspace metadata owned by a verified authenticated accountant.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the workspace owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Display name of the authenticated user."
+        },
+        "activeCompanyId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Currently selected company document ID."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Schema version of the workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest workspace metadata update."
+        }
+      },
+      "required": ["ownerId", "displayName", "activeCompanyId", "version", "createdAt", "updatedAt"]
+    },
+    "CompanyDoc": {
+      "title": "CompanyDoc",
+      "description": "Construction enterprise profile identified by Vietnamese Tax Code (MST) plus fiscal year plan settings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Company document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "mst": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Vietnamese enterprise tax code (MST)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Legal company name."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 360,
+          "description": "Registered company address."
+        },
+        "representative": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Legal representative name."
+        },
+        "repTitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Representative title."
+        },
+        "bankAccount": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Corporate bank account number."
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Corporate bank name."
+        },
+        "fiscalYear": {
+          "type": "integer",
+          "description": "Fiscal year (2020..2099)."
+        },
+        "pitDeductionAnnual": {
+          "type": "number",
+          "description": "Annual personal income tax deduction cap in VND."
+        },
+        "accountingStandard": {
+          "type": "string",
+          "enum": ["TT133", "TT99"],
+          "description": "Vietnamese accounting standard (TT133 or TT99)."
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Fiscal plan identifier."
+        },
+        "targetAnnualBudget": {
+          "type": "number",
+          "description": "Target annual labor subcontracting budget in VND."
+        },
+        "defaultTaxMethod": {
+          "type": "string",
+          "enum": ["KHAU_TRU_10", "CAM_KET_08"],
+          "description": "Default PIT withholding method."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["CHUYEN_KHOAN_CA_NHAN", "CHUYEN_KHOAN_TO_TRUONG", "TIEN_MAT"],
+          "description": "Disbursement payment method."
+        },
+        "isLocked": {
+          "type": "boolean",
+          "description": "Whether the fiscal year ledger is locked."
+        },
+        "lockedAt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "ISO timestamp when locked (empty if unlocked)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "mst",
+        "name",
+        "address",
+        "representative",
+        "repTitle",
+        "bankAccount",
+        "bankName",
+        "fiscalYear",
+        "pitDeductionAnnual",
+        "accountingStandard",
+        "planId",
+        "targetAnnualBudget",
+        "defaultTaxMethod",
+        "paymentMethod",
+        "isLocked",
+        "lockedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkerDoc": {
+      "title": "WorkerDoc",
+      "description": "Construction team member record (contains sensitive CCCD/MST/address PII strictly isolated to owner).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Worker document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent company document ID."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Worker employee code (e.g. NV01)."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Worker full name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["TO_TRUONG", "THO_CHINH", "THO_PHU"],
+          "description": "Worker role in construction crew."
+        },
+        "cccd": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Citizen ID number (CCCD)."
+        },
+        "cccdIssueDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "CCCD issue date YYYY-MM-DD."
+        },
+        "cccdIssuePlace": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "CCCD issuing authority."
+        },
+        "mstCaNhan": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Personal tax ID."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 320,
+          "description": "Permanent residential address."
+        },
+        "bankAccount": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Personal bank account number."
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Personal bank name."
+        },
+        "baseDailyRate": {
+          "type": "number",
+          "description": "Base daily wage in VND."
+        },
+        "weightFactor": {
+          "type": "number",
+          "description": "Subcontract weight multiplier."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether worker participates in automatic distribution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "companyId",
+        "code",
+        "fullName",
+        "role",
+        "cccd",
+        "cccdIssueDate",
+        "cccdIssuePlace",
+        "mstCaNhan",
+        "address",
+        "bankAccount",
+        "bankName",
+        "baseDailyRate",
+        "weightFactor",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectDoc": {
+      "title": "ProjectDoc",
+      "description": "Construction project subcontract record with bounded acceptance batches.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Project document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "companyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent company document ID."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Project code (e.g. CT01)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Project name."
+        },
+        "location": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 320,
+          "description": "Construction site address."
+        },
+        "contractNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Labor subcontract number."
+        },
+        "contractDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Contract signing date YYYY-MM-DD."
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Construction start date YYYY-MM-DD."
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Construction end date YYYY-MM-DD."
+        },
+        "outputInvoiceDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20,
+          "description": "Output VAT invoice date YYYY-MM-DD."
+        },
+        "allocatedBudget": {
+          "type": "number",
+          "description": "Allocated labor budget for this project in VND."
+        },
+        "siteManager": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Site manager name."
+        },
+        "teamLeaderId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Worker ID of signing crew leader."
+        },
+        "batches": {
+          "type": "array",
+          "description": "Bounded list (max 24) of monthly/phase acceptance batches with work items and worker allocations."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "companyId",
+        "code",
+        "name",
+        "location",
+        "contractNumber",
+        "contractDate",
+        "startDate",
+        "endDate",
+        "outputInvoiceDate",
+        "allocatedBudget",
+        "siteManager",
+        "teamLeaderId",
+        "batches",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceMeta" },
+      "description": "Root workspace metadata strictly isolated per verified authenticated owner."
+    },
+    "/users/{userId}/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/CompanyDoc" },
+      "description": "Per-MST construction company profile and annual fiscal plan settings."
+    },
+    "/users/{userId}/companies/{companyId}/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/WorkerDoc" },
+      "description": "Per-company construction crew members with PII isolated to verified owner."
+    },
+    "/users/{userId}/companies/{companyId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ProjectDoc" },
+      "description": "Per-company construction projects and bounded monthly acceptance batches."
+    }
+  }
+}
