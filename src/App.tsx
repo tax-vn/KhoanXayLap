@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Menu,
   Play,
+  RotateCcw,
   Settings,
   ShieldAlert,
   Users,
@@ -39,53 +40,139 @@ import {
   sanitizeWorkspaceData,
 } from './storage/storageAdapter';
 import { OverviewView } from './components/OverviewView';
-import { WorkersView } from './components/WorkersView';
-import { ProjectsView } from './components/ProjectsView';
-import { DistributionView } from './components/DistributionView';
-import { RiskAuditView } from './components/RiskAuditView';
-import { ExportCenterView } from './components/ExportCenterView';
-import { GuideView } from './components/GuideView';
-import { CompanySettingsModal } from './components/CompanySettingsModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
+
+const WorkersView = lazy(() =>
+  import('./components/WorkersView').then((m) => ({ default: m.WorkersView }))
+);
+const ProjectsView = lazy(() =>
+  import('./components/ProjectsView').then((m) => ({ default: m.ProjectsView }))
+);
+const DistributionView = lazy(() =>
+  import('./components/DistributionView').then((m) => ({ default: m.DistributionView }))
+);
+const RiskAuditView = lazy(() =>
+  import('./components/RiskAuditView').then((m) => ({ default: m.RiskAuditView }))
+);
+const ExportCenterView = lazy(() =>
+  import('./components/ExportCenterView').then((m) => ({ default: m.ExportCenterView }))
+);
+const GuideView = lazy(() =>
+  import('./components/GuideView').then((m) => ({ default: m.GuideView }))
+);
+const CompanySettingsModal = lazy(() =>
+  import('./components/CompanySettingsModal').then((m) => ({ default: m.CompanySettingsModal }))
+);
 
 type NavTab = 'overview' | 'workers' | 'projects' | 'distribution' | 'risks' | 'export' | 'guide';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
+  shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: 'overview', label: 'Tổng quan & Kế hoạch', icon: LayoutDashboard },
-  { id: 'workers', label: 'Công nhân & Tổ đội', icon: Users },
-  { id: 'projects', label: 'Công trình & Hạng mục', icon: HardHat },
-  { id: 'distribution', label: 'Rải chi phí & Chấm công', icon: CalendarRange },
-  { id: 'risks', label: 'Kiểm tra Rủi ro', icon: ShieldAlert },
-  { id: 'export', label: 'Xuất Hồ sơ ZIP', icon: FileArchive },
-  { id: 'guide', label: 'Hướng dẫn & Định khoản', icon: BookOpen },
+  { id: 'overview', label: 'Tổng quan & Kế hoạch', shortLabel: 'Tổng quan', icon: LayoutDashboard },
+  { id: 'workers', label: 'Công nhân & Tổ đội', shortLabel: 'Công nhân', icon: Users },
+  { id: 'projects', label: 'Công trình & Hạng mục', shortLabel: 'Công trình', icon: HardHat },
+  { id: 'distribution', label: 'Rải chi phí & Chấm công', shortLabel: 'Rải CP', icon: CalendarRange },
+  { id: 'risks', label: 'Kiểm tra Rủi ro', shortLabel: 'Rủi ro', icon: ShieldAlert },
+  { id: 'export', label: 'Xuất Hồ sơ ZIP', shortLabel: 'Xuất ZIP', icon: FileArchive },
+  { id: 'guide', label: 'Hướng dẫn & Định khoản', shortLabel: 'Hướng dẫn', icon: BookOpen },
 ];
+
+const MOBILE_BOTTOM_TABS: NavTab[] = ['overview', 'workers', 'projects', 'distribution', 'export'];
+
+interface ToastMessage {
+  id: number;
+  text: string;
+  canUndo?: boolean;
+}
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="bg-white border border-slate-200 rounded-lg p-8 flex items-center justify-center min-h-[260px]">
+    <div className="flex items-center gap-3 text-xs text-slate-500">
+      <div className="w-4 h-4 rounded-full border-2 border-slate-300 border-t-blue-700 animate-spin" />
+      <span>Đang tải phân hệ...</span>
+    </div>
+  </div>
+);
 
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceStore | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [showSettings, setShowSettings] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const undoSnapshotRef = useRef<WorkspaceStore | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 3600);
+  const notify = (text: string, undoSnapshot?: WorkspaceStore) => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    undoSnapshotRef.current = undoSnapshot ?? null;
+    const id = Date.now();
+    setToast({ id, text, canUndo: Boolean(undoSnapshot) });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, undoSnapshot ? 6000 : 3600);
   };
 
   useEffect(() => {
     defaultStorageAdapter.loadWorkspace().then((loaded) => {
       setWorkspace(loaded);
     });
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (showSettings) setShowSettings(false);
+        if (mobileMenuOpen) setMobileMenuOpen(false);
+        return;
+      }
+
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const idx = Number(event.key) - 1;
+      if (idx >= 0 && idx < NAV_ITEMS.length) {
+        event.preventDefault();
+        setActiveTab(NAV_ITEMS[idx].id);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showSettings, mobileMenuOpen]);
 
   const commitWorkspace = (next: WorkspaceStore) => {
     setWorkspace(next);
     void defaultStorageAdapter.saveWorkspace(next);
+  };
+
+  const handleUndo = () => {
+    if (!undoSnapshotRef.current) return;
+    const snapshot = undoSnapshotRef.current;
+    undoSnapshotRef.current = null;
+    commitWorkspace(snapshot);
+    notify('Đã hoàn tác thao tác vừa thực hiện.');
   };
 
   if (!workspace) {
@@ -156,6 +243,7 @@ export default function App() {
       return;
     }
 
+    const previous = workspace;
     const distributed = runDeterministicDistribution(
       activeCompany,
       activeWorkers,
@@ -163,7 +251,7 @@ export default function App() {
       options
     );
     updateActiveCompanyData(activeCompany, activeWorkers, distributed);
-    notify('Đã rải chi phí & chấm công chống trùng lặp 100% khớp từng đồng.');
+    notify('Đã rải chi phí & chấm công chống trùng lặp 100% khớp từng đồng.', previous);
   };
 
   const handleUpdatePlanConfig = (patch: Partial<FiscalPlanSnapshot>) => {
@@ -193,6 +281,7 @@ export default function App() {
   };
 
   const handleAddWorkersBulk = (newWorkers: Worker[], mergeDuplicates = false) => {
+    const previous = workspace;
     let nextWorkers: Worker[];
     if (mergeDuplicates) {
       nextWorkers = [...activeWorkers];
@@ -216,19 +305,20 @@ export default function App() {
         }
       }
       updateActiveCompanyData(activeCompany, nextWorkers, activePlan);
-      notify(`Nhập Excel thành công: thêm mới ${addedCount}, cập nhật ${updatedCount} công nhân.`);
+      notify(`Nhập Excel thành công: thêm mới ${addedCount}, cập nhật ${updatedCount} công nhân.`, previous);
       return;
     }
 
     nextWorkers = [...activeWorkers, ...newWorkers];
     updateActiveCompanyData(activeCompany, nextWorkers, activePlan);
-    notify(`Đã thêm ${newWorkers.length} công nhân vào danh sách tổ đội.`);
+    notify(`Đã thêm ${newWorkers.length} công nhân vào danh sách tổ đội.`, previous);
   };
 
   const handleDeleteWorker = (workerId: string) => {
+    const previous = workspace;
     const nextWorkers = activeWorkers.filter((w) => w.id !== workerId);
     updateActiveCompanyData(activeCompany, nextWorkers, activePlan);
-    notify('Đã xóa công nhân khỏi danh sách.');
+    notify('Đã xóa công nhân khỏi danh sách.', previous);
   };
 
   const handleSaveProject = (project: ConstructionProject) => {
@@ -248,6 +338,7 @@ export default function App() {
     workItemsByProjectCode: Record<string, Array<{ name: string; unit: string; unitPrice: number }>>,
     mergeByCode: boolean
   ) => {
+    const previous = workspace;
     const prepareProjectWithWorkItems = (proj: ConstructionProject, existingBatches: ProjectBatch[]): ConstructionProject => {
       const seedItems = workItemsByProjectCode[proj.code];
       if (!seedItems || seedItems.length === 0) {
@@ -264,7 +355,6 @@ export default function App() {
         };
       }
 
-      // Create initial batch skeletons carrying the imported work items so they are visible & preserved on distribution
       const timeline = buildProjectBatchesTimeline(proj);
       const budgets = distributeExactInteger(
         proj.allocatedBudget,
@@ -316,23 +406,26 @@ export default function App() {
       projects: nextProjects,
     });
     notify(
-      `Nhập Excel công trình thành công: thêm ${added}, cập nhật ${updated} công trình. Nhấn "Rải chi phí tự động" để xếp chấm công.`
+      `Nhập Excel công trình thành công: thêm ${added}, cập nhật ${updated} công trình. Nhấn "Rải chi phí tự động" để xếp chấm công.`,
+      previous
     );
   };
 
   const handleDeleteProject = (projectId: string) => {
+    const previous = workspace;
     const nextProjects = activePlan.projects.filter((p) => p.id !== projectId);
     updateActiveCompanyData(activeCompany, activeWorkers, {
       ...activePlan,
       projects: nextProjects,
     });
-    notify('Đã xóa công trình.');
+    notify('Đã xóa công trình.', previous);
   };
 
   const handleApplyTemplatesToProject = (
     projectId: string,
     templates: Array<{ name: string; unit: string; unitPrice: number }>
   ) => {
+    const previous = workspace;
     const nextProjects = activePlan.projects.map((p) => {
       if (p.id !== projectId) return p;
       const nextBatches = p.batches.map((b, idx) => ({
@@ -345,7 +438,7 @@ export default function App() {
       ...activePlan,
       projects: nextProjects,
     });
-    notify('Đã áp dụng danh mục hạng mục & cân bằng khớp 100% quỹ từng đợt.');
+    notify('Đã áp dụng danh mục hạng mục & cân bằng khớp 100% quỹ từng đợt.', previous);
   };
 
   const handleUpdateBatch = (projectId: string, updatedBatch: ProjectBatch) => {
@@ -408,12 +501,14 @@ export default function App() {
   };
 
   const handleRestoreWorkspace = (restored: WorkspaceStore) => {
+    const previous = workspace;
     const { cleanedStore } = sanitizeWorkspaceData(restored);
     commitWorkspace(cleanedStore);
-    notify('Đã khôi phục và chuẩn hóa toàn bộ dữ liệu từ file sao lưu JSON.');
+    notify('Đã khôi phục và chuẩn hóa toàn bộ dữ liệu từ file sao lưu JSON.', previous);
   };
 
   const handleSanitizeWorkspace = (): CleanupReport => {
+    const previous = workspace;
     const report = sanitizeWorkspaceData(workspace);
     commitWorkspace(report.cleanedStore);
     const totalFixed =
@@ -421,13 +516,15 @@ export default function App() {
     notify(
       totalFixed === 0
         ? 'Sổ dữ liệu đang sạch 100%, không có bản ghi rác.'
-        : `Đã dọn ${report.removedOrphanRecords} bản ghi thừa, ${report.deduplicatedDates} ngày trùng và cân đối ${report.rebalancedBatches} đợt.`
+        : `Đã dọn ${report.removedOrphanRecords} bản ghi thừa, ${report.deduplicatedDates} ngày trùng và cân đối ${report.rebalancedBatches} đợt.`,
+      totalFixed > 0 ? previous : undefined
     );
     return report;
   };
 
   const handleDeleteCompany = (companyId: string) => {
     if (workspace.companies.length <= 1) return;
+    const previous = workspace;
     const removed = workspace.companies.find((c) => c.id === companyId);
     const remainingCompanies = workspace.companies.filter((c) => c.id !== companyId);
     const nextWorkersByCompany = { ...workspace.workersByCompany };
@@ -446,14 +543,15 @@ export default function App() {
       updatedAt: new Date().toISOString(),
     });
     setActiveTab('overview');
-    notify(`Đã xóa hồ sơ doanh nghiệp MST ${removed?.mst || ''}.`);
+    notify(`Đã xóa hồ sơ doanh nghiệp MST ${removed?.mst || ''}.`, previous);
   };
 
   const handleResetDemo = () => {
+    const previous = workspace;
     const fresh = createInitialDemoWorkspace();
     commitWorkspace(fresh);
     setActiveTab('overview');
-    notify('Đã khôi phục bộ dữ liệu mẫu năm 2026 cân bằng chuẩn 100%.');
+    notify('Đã khôi phục bộ dữ liệu mẫu năm 2026 cân bằng chuẩn 100%.', previous);
   };
 
   const currentNavLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || '';
@@ -463,7 +561,13 @@ export default function App() {
       {/* Desktop Sidebar Rail (260px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-slate-950 text-slate-200 border-r border-slate-800">
         {/* Brand */}
-        <div className="h-16 px-5 flex items-center border-b border-slate-800 shrink-0">
+        <div className="h-16 px-5 flex items-center gap-2.5 border-b border-slate-800 shrink-0">
+          <img
+            src="./icon.svg"
+            alt=""
+            className="w-7 h-7 rounded-md shrink-0"
+            aria-hidden="true"
+          />
           <span className="text-base font-bold tracking-tight text-white whitespace-nowrap">
             XAYLAP-KHOAN PRO
           </span>
@@ -489,7 +593,7 @@ export default function App() {
 
         {/* Navigation Links */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.map((item, idx) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -497,6 +601,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
+                title={`${item.label} (Phím tắt: Alt+${idx + 1})`}
                 className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-blue-700 text-white'
@@ -517,8 +622,9 @@ export default function App() {
           })}
         </nav>
 
-        {/* Footer Settings & Backup Trigger */}
-        <div className="p-3 border-t border-slate-800">
+        {/* Footer PWA Install + Settings & Backup Trigger */}
+        <div className="p-3 border-t border-slate-800 space-y-2">
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={() => setShowSettings(true)}
@@ -536,8 +642,16 @@ export default function App() {
           <div className="fixed inset-0 bg-slate-900/60" onClick={() => setMobileMenuOpen(false)} />
           <div className="relative w-72 max-w-full bg-slate-950 text-slate-200 flex flex-col h-full">
             <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800">
-              <span className="text-base font-bold text-white">XAYLAP-KHOAN PRO</span>
-              <button type="button" onClick={() => setMobileMenuOpen(false)} className="text-slate-400 hover:text-white">
+              <div className="flex items-center gap-2.5">
+                <img src="./icon.svg" alt="" className="w-6 h-6 rounded-md shrink-0" aria-hidden="true" />
+                <span className="text-base font-bold text-white">XAYLAP-KHOAN PRO</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="text-slate-400 hover:text-white"
+                aria-label="Đóng menu"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -554,7 +668,7 @@ export default function App() {
                 ))}
               </select>
             </div>
-            <nav className="flex-1 px-3 py-4 space-y-1">
+            <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -566,17 +680,25 @@ export default function App() {
                       setActiveTab(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-md text-sm font-medium ${
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-md text-sm font-medium ${
                       active ? 'bg-blue-700 text-white' : 'text-slate-300 hover:bg-slate-900'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.id === 'risks' && errorCount > 0 && (
+                      <span className="text-xs font-mono font-semibold text-red-400 shrink-0">
+                        {errorCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </nav>
-            <div className="p-3 border-t border-slate-800">
+            <div className="p-3 border-t border-slate-800 space-y-2">
+              <PWAInstallButton variant="sidebar" />
               <button
                 type="button"
                 onClick={() => {
@@ -595,7 +717,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        {/* Top Bar Contract: Breadcrumb Left + 1-2 Actions Right */}
+        {/* Top Bar Contract: Breadcrumb Left + Actions Right */}
         <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -623,7 +745,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="header" />
             <button
               type="button"
               disabled={activePlan.isLocked}
@@ -636,7 +759,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('export')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               <FileArchive className="w-3.5 h-3.5" />
               Xuất Hồ sơ ZIP
@@ -645,7 +768,7 @@ export default function App() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-[1440px] w-full mx-auto">
           {activeTab === 'overview' && (
             <OverviewView
               company={activeCompany}
@@ -658,104 +781,149 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'workers' && (
-            <WorkersView
-              company={activeCompany}
-              workers={activeWorkers}
-              plan={activePlan}
-              isLocked={activePlan.isLocked}
-              onSaveWorker={handleSaveWorker}
-              onAddWorkersBulk={handleAddWorkersBulk}
-              onDeleteWorker={handleDeleteWorker}
-            />
-          )}
+          {activeTab !== 'overview' && (
+            <Suspense fallback={<ViewLoadingFallback />}>
+              {activeTab === 'workers' && (
+                <WorkersView
+                  company={activeCompany}
+                  workers={activeWorkers}
+                  plan={activePlan}
+                  isLocked={activePlan.isLocked}
+                  onSaveWorker={handleSaveWorker}
+                  onAddWorkersBulk={handleAddWorkersBulk}
+                  onDeleteWorker={handleDeleteWorker}
+                />
+              )}
 
-          {activeTab === 'projects' && (
-            <ProjectsView
-              company={activeCompany}
-              projects={activePlan.projects}
-              workers={activeWorkers}
-              isLocked={activePlan.isLocked}
-              onSaveProject={handleSaveProject}
-              onAddProjectsBulk={handleAddProjectsBulk}
-              onDeleteProject={handleDeleteProject}
-              onApplyTemplatesToProject={handleApplyTemplatesToProject}
-            />
-          )}
+              {activeTab === 'projects' && (
+                <ProjectsView
+                  company={activeCompany}
+                  projects={activePlan.projects}
+                  workers={activeWorkers}
+                  isLocked={activePlan.isLocked}
+                  onSaveProject={handleSaveProject}
+                  onAddProjectsBulk={handleAddProjectsBulk}
+                  onDeleteProject={handleDeleteProject}
+                  onApplyTemplatesToProject={handleApplyTemplatesToProject}
+                />
+              )}
 
-          {activeTab === 'distribution' && (
-            <DistributionView
-              company={activeCompany}
-              workers={activeWorkers}
-              plan={activePlan}
-              isLocked={activePlan.isLocked}
-              onUpdateBatch={handleUpdateBatch}
-              onRunAutoDistribute={() =>
-                handleRunDistribute({ bhxhSafeMode: true, respectAnnualPitCap: true })
-              }
-            />
-          )}
+              {activeTab === 'distribution' && (
+                <DistributionView
+                  company={activeCompany}
+                  workers={activeWorkers}
+                  plan={activePlan}
+                  isLocked={activePlan.isLocked}
+                  onUpdateBatch={handleUpdateBatch}
+                  onRunAutoDistribute={() =>
+                    handleRunDistribute({ bhxhSafeMode: true, respectAnnualPitCap: true })
+                  }
+                />
+              )}
 
-          {activeTab === 'risks' && (
-            <RiskAuditView
-              company={activeCompany}
-              workers={activeWorkers}
-              plan={activePlan}
-              isLocked={activePlan.isLocked}
-              onAutoFixAll={() =>
-                handleRunDistribute({ bhxhSafeMode: true, respectAnnualPitCap: true })
-              }
-              onNavigate={(t) => setActiveTab(t)}
-            />
-          )}
+              {activeTab === 'risks' && (
+                <RiskAuditView
+                  company={activeCompany}
+                  workers={activeWorkers}
+                  plan={activePlan}
+                  isLocked={activePlan.isLocked}
+                  onAutoFixAll={() =>
+                    handleRunDistribute({ bhxhSafeMode: true, respectAnnualPitCap: true })
+                  }
+                  onNavigate={(t) => setActiveTab(t)}
+                />
+              )}
 
-          {activeTab === 'export' && (
-            <ExportCenterView
-              company={activeCompany}
-              workers={activeWorkers}
-              plan={activePlan}
-              onChangeAccountingStandard={(standard: AccountingStandard) =>
-                updateActiveCompanyData(
-                  { ...activeCompany, accountingStandard: standard },
-                  activeWorkers,
-                  activePlan
-                )
-              }
-              onOpenGuide={() => setActiveTab('guide')}
-            />
-          )}
+              {activeTab === 'export' && (
+                <ExportCenterView
+                  company={activeCompany}
+                  workers={activeWorkers}
+                  plan={activePlan}
+                  onChangeAccountingStandard={(standard: AccountingStandard) =>
+                    updateActiveCompanyData(
+                      { ...activeCompany, accountingStandard: standard },
+                      activeWorkers,
+                      activePlan
+                    )
+                  }
+                  onOpenGuide={() => setActiveTab('guide')}
+                />
+              )}
 
-          {activeTab === 'guide' && (
-            <GuideView
-              company={activeCompany}
-              onNavigate={(t) => setActiveTab(t)}
-            />
+              {activeTab === 'guide' && (
+                <GuideView
+                  company={activeCompany}
+                  onNavigate={(t) => setActiveTab(t)}
+                />
+              )}
+            </Suspense>
           )}
         </main>
       </div>
 
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Điều hướng nhanh di động"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 grid grid-cols-5 h-14"
+      >
+        {MOBILE_BOTTOM_TABS.map((tabId) => {
+          const item = NAV_ITEMS.find((n) => n.id === tabId)!;
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Company Settings & Backup Modal */}
       {showSettings && (
-        <CompanySettingsModal
-          workspace={workspace}
-          activeCompany={activeCompany}
-          onClose={() => setShowSettings(false)}
-          onUpdateCompany={handleUpdateCompany}
-          onCreateCompany={handleCreateCompany}
-          onDeleteCompany={handleDeleteCompany}
-          onSanitizeWorkspace={handleSanitizeWorkspace}
-          onRestoreWorkspace={handleRestoreWorkspace}
-          onResetDemo={handleResetDemo}
-        />
+        <Suspense fallback={null}>
+          <CompanySettingsModal
+            workspace={workspace}
+            activeCompany={activeCompany}
+            onClose={() => setShowSettings(false)}
+            onUpdateCompany={handleUpdateCompany}
+            onCreateCompany={handleCreateCompany}
+            onDeleteCompany={handleDeleteCompany}
+            onSanitizeWorkspace={handleSanitizeWorkspace}
+            onRestoreWorkspace={handleRestoreWorkspace}
+            onResetDemo={handleResetDemo}
+          />
+        </Suspense>
       )}
 
-      {/* Non-blocking Toast */}
+      {/* Offline Status Banner */}
+      <OfflineIndicator />
+
+      {/* Non-blocking Toast with optional 1-click Undo */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-md shadow-lg border border-slate-700 max-w-md"
+          aria-live="polite"
+          className="fixed bottom-16 lg:bottom-5 right-4 lg:right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-lg shadow-lg border border-slate-700 max-w-md flex items-center gap-3"
         >
-          {toast}
+          <span className="leading-snug">{toast.text}</span>
+          {toast.canUndo && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white font-semibold shrink-0 transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Hoàn tác
+            </button>
+          )}
         </div>
       )}
     </div>
