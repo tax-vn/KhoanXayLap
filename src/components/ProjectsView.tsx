@@ -28,6 +28,8 @@ interface ProjectsViewProps {
   projects: ConstructionProject[];
   workers: Worker[];
   isLocked: boolean;
+  canUseAi: boolean;
+  onOpenAiAccess: () => void;
   onSaveProject: (project: ConstructionProject) => void;
   onAddProjectsBulk: (
     newProjects: ConstructionProject[],
@@ -46,6 +48,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   projects,
   workers,
   isLocked,
+  canUseAi,
+  onOpenAiAccess,
   onSaveProject,
   onAddProjectsBulk,
   onDeleteProject,
@@ -128,6 +132,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   const handleAiSuggest = async () => {
     if (!catalogProject) return;
+    if (!canUseAi) {
+      setAiError(
+        'Tài khoản chưa được cấp quyền sử dụng AI. Hãy gửi yêu cầu để quản trị chính phê duyệt trước khi dùng Gợi ý AI.'
+      );
+      return;
+    }
     setAiError(null);
     setAiLoading(true);
     try {
@@ -560,8 +570,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             </div>
 
             {aiError && (
-              <div className="mx-6 mt-4 px-3 py-2 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800">
-                {aiError}
+              <div className="mx-6 mt-4 px-3.5 py-2.5 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                <span>{aiError}</span>
+                {!canUseAi && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogProject(null);
+                      onOpenAiAccess();
+                    }}
+                    className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded whitespace-nowrap"
+                  >
+                    Gửi yêu cầu quyền AI
+                  </button>
+                )}
               </div>
             )}
 

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { authorizeAiRequest } from '../server/aiAuthGuard';
 
 export interface CloudflareEnv {
   GEMINI_API_KEY?: string;
@@ -32,6 +33,11 @@ export async function handleApiRequest(request: Request, env: CloudflareEnv): Pr
   }
 
   if (path === '/api/ai/ocr-cccd' && request.method === 'POST') {
+    const authCheck = await authorizeAiRequest(request.headers.get('authorization'));
+    if (!authCheck.allowed) {
+      return jsonResponse({ error: authCheck.error }, authCheck.status);
+    }
+
     const ai = getGeminiClient(env);
     if (!ai) {
       return jsonResponse(
@@ -115,6 +121,11 @@ export async function handleApiRequest(request: Request, env: CloudflareEnv): Pr
   }
 
   if (path === '/api/ai/suggest-work-items' && request.method === 'POST') {
+    const authCheck = await authorizeAiRequest(request.headers.get('authorization'));
+    if (!authCheck.allowed) {
+      return jsonResponse({ error: authCheck.error }, authCheck.status);
+    }
+
     const ai = getGeminiClient(env);
     if (!ai) {
       return jsonResponse(

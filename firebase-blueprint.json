@@ -435,6 +435,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AiAccessRequestDoc": {
+      "title": "AiAccessRequestDoc",
+      "description": "Sub-account AI access request reviewed and approved/revoked exclusively by Super Admin (thongbao.khaithue@gmail.com).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the requesting sub-account."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180,
+          "description": "Verified Google email address of the requesting sub-account."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Display name of the requesting user."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Reason or department note submitted by the sub-account."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Approval state controlled exclusively by Super Admin after creation."
+        },
+        "adminNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional review note recorded by Super Admin."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180,
+          "description": "Super Admin email that last reviewed this request."
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the request was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest status or note update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "note",
+        "status",
+        "adminNote",
+        "reviewedBy",
+        "requestedAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -453,6 +523,10 @@
     "/users/{userId}/companies/{companyId}/projects/{projectId}": {
       "schema": { "$ref": "#/entities/ProjectDoc" },
       "description": "Per-company construction projects and bounded monthly acceptance batches."
+    },
+    "/aiAccessRequests/{userId}": {
+      "schema": { "$ref": "#/entities/AiAccessRequestDoc" },
+      "description": "AI usage permission requests from sub-accounts managed by Super Admin."
     }
   }
 }

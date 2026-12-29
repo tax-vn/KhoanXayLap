@@ -7,6 +7,7 @@ import {
   ChevronRight,
   FileArchive,
   HardHat,
+  KeyRound,
   LayoutDashboard,
   Menu,
   Play,
@@ -46,6 +47,15 @@ import {
   type SyncedIndex,
   syncWorkspaceToCloud,
 } from './storage/firestoreSync';
+import {
+  AiAccessRequestRecord,
+  deleteAiAccessRequest,
+  getMyAiAccessRequest,
+  isSuperAdminUser,
+  listAllAiAccessRequests,
+  reviewAiAccessRequest,
+  submitAiAccessRequest,
+} from './services/aiAccessService';
 import { OverviewView } from './components/OverviewView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -69,11 +79,22 @@ const ExportCenterView = lazy(() =>
 const GuideView = lazy(() =>
   import('./components/GuideView').then((m) => ({ default: m.GuideView }))
 );
+const AiAccessView = lazy(() =>
+  import('./components/AiAccessView').then((m) => ({ default: m.AiAccessView }))
+);
 const CompanySettingsModal = lazy(() =>
   import('./components/CompanySettingsModal').then((m) => ({ default: m.CompanySettingsModal }))
 );
 
-type NavTab = 'overview' | 'workers' | 'projects' | 'distribution' | 'risks' | 'export' | 'guide';
+type NavTab =
+  | 'overview'
+  | 'workers'
+  | 'projects'
+  | 'distribution'
+  | 'risks'
+  | 'export'
+  | 'ai-access'
+  | 'guide';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -87,6 +108,7 @@ const NAV_ITEMS: Array<{
   { id: 'distribution', label: 'Rải chi phí & Chấm công', shortLabel: 'Rải CP', icon: CalendarRange },
   { id: 'risks', label: 'Kiểm tra Rủi ro', shortLabel: 'Rủi ro', icon: ShieldAlert },
   { id: 'export', label: 'Xuất Hồ sơ ZIP', shortLabel: 'Xuất ZIP', icon: FileArchive },
+  { id: 'ai-access', label: 'Quyền dùng AI', shortLabel: 'Quyền AI', icon: KeyRound },
   { id: 'guide', label: 'Hướng dẫn & Định khoản', shortLabel: 'Hướng dẫn', icon: BookOpen },
 ];
 
@@ -126,6 +148,9 @@ export default function App() {
   const [syncState, setSyncState] = useState<CloudSyncState>('idle');
   const [syncErrorDetail, setSyncErrorDetail] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [myAiRequest, setMyAiRequest] = useState<AiAccessRequestRecord | null>(null);
+  const [allAiRequests, setAllAiRequests] = useState<AiAccessRequestRecord[]>([]);
+  const [aiAccessLoading, setAiAccessLoading] = useState(false);
 
   const workspaceRef = useRef<WorkspaceStore | null>(null);
   const undoSnapshotRef = useRef<WorkspaceStore | null>(null);
@@ -199,10 +224,92 @@ export default function App() {
         setSyncState('idle');
         setSyncErrorDetail(null);
         setLastSyncedAt(null);
+        setMyAiRequest(null);
+        setAllAiRequests([]);
       }
     });
     return unsubscribe;
   }, []);
+
+  const isSuperAdmin = isSuperAdminUser(authUser);
+  const canUseAi = Boolean(
+    authUser &&
+      authUser.emailVerified &&
+      (isSuperAdmin || myAiRequest?.status === 'approved')
+  );
+  const pendingAiRequestsCount = isSuperAdmin
+    ? allAiRequests.filter((r) => r.status === 'pending').length
+    : 0;
+
+  const refreshAiAccess = useCallback(async () => {
+    if (!authUser || !authUser.emailVerified) {
+      setMyAiRequest(null);
+      setAllAiRequests([]);
+      return;
+    }
+    setAiAccessLoading(true);
+    try {
+      if (isSuperAdminUser(authUser)) {
+        const list = await listAllAiAccessRequests();
+        setAllAiRequests(list);
+        setMyAiRequest(null);
+      } else {
+        const req = await getMyAiAccessRequest(authUser.uid);
+        setMyAiRequest(req);
+        setAllAiRequests([]);
+      }
+    } catch {
+      // Non-fatal: user can retry from the AI Access tab
+    } finally {
+      setAiAccessLoading(false);
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void refreshAiAccess();
+  }, [authReady, refreshAiAccess]);
+
+  const handleSubmitAiAccessRequest = async (note: string) => {
+    if (!authUser) return;
+    try {
+      const saved = await submitAiAccessRequest(authUser, note);
+      setMyAiRequest(saved);
+      notify('Đã gửi yêu cầu cấp quyền sử dụng AI tới quản trị chính.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể gửi yêu cầu cấp quyền AI.');
+    }
+  };
+
+  const handleReviewAiAccessRequest = async (
+    targetUid: string,
+    decision: 'approved' | 'rejected',
+    adminNote: string
+  ) => {
+    if (!authUser || !isSuperAdmin || !authUser.email) return;
+    try {
+      await reviewAiAccessRequest(targetUid, decision, adminNote, authUser.email);
+      await refreshAiAccess();
+      notify(
+        decision === 'approved'
+          ? 'Đã cấp quyền sử dụng AI cho tài khoản con.'
+          : 'Đã cập nhật trạng thái từ chối / thu hồi quyền AI.'
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể cập nhật phân quyền AI.');
+    }
+  };
+
+  const handleDeleteAiAccessRequest = async (targetUid: string) => {
+    if (!authUser || !isSuperAdmin) return;
+    try {
+      await deleteAiAccessRequest(targetUid);
+      setAllAiRequests((prev) => prev.filter((r) => r.uid !== targetUid));
+      notify('Đã xóa bản ghi yêu cầu sử dụng AI.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể xóa bản ghi yêu cầu.');
+    }
+  };
 
   // Load or bootstrap cloud workspace once user is authenticated and local store is ready
   const authUid = authUser?.uid ?? null;
@@ -764,7 +871,11 @@ export default function App() {
     notify('Đã khôi phục bộ dữ liệu mẫu năm 2026 cân bằng chuẩn 100%.', previous);
   };
 
-  const currentNavLabel = NAV_ITEMS.find((n) => n.id === activeTab)?.label || '';
+  const getNavLabel = (item: (typeof NAV_ITEMS)[number]) =>
+    item.id === 'ai-access' ? (isSuperAdmin ? 'Phân quyền AI' : 'Quyền dùng AI') : item.label;
+
+  const currentNavItem = NAV_ITEMS.find((n) => n.id === activeTab);
+  const currentNavLabel = currentNavItem ? getNavLabel(currentNavItem) : '';
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -806,12 +917,13 @@ export default function App() {
           {NAV_ITEMS.map((item, idx) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
+            const label = getNavLabel(item);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                title={`${item.label} (Phím tắt: Alt+${idx + 1})`}
+                title={`${label} (Phím tắt: Alt+${idx + 1})`}
                 className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-blue-700 text-white'
@@ -820,11 +932,16 @@ export default function App() {
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{label}</span>
                 </span>
                 {item.id === 'risks' && errorCount > 0 && (
                   <span className="text-xs font-mono font-semibold text-red-400 shrink-0">
                     {errorCount}
+                  </span>
+                )}
+                {item.id === 'ai-access' && pendingAiRequestsCount > 0 && (
+                  <span className="text-xs font-mono font-semibold text-amber-400 shrink-0">
+                    {pendingAiRequestsCount}
                   </span>
                 )}
               </button>
@@ -892,6 +1009,7 @@ export default function App() {
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
+                const label = getNavLabel(item);
                 return (
                   <button
                     key={item.id}
@@ -906,11 +1024,16 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate">{label}</span>
                     </span>
                     {item.id === 'risks' && errorCount > 0 && (
                       <span className="text-xs font-mono font-semibold text-red-400 shrink-0">
                         {errorCount}
+                      </span>
+                    )}
+                    {item.id === 'ai-access' && pendingAiRequestsCount > 0 && (
+                      <span className="text-xs font-mono font-semibold text-amber-400 shrink-0">
+                        {pendingAiRequestsCount}
                       </span>
                     )}
                   </button>
@@ -1019,6 +1142,8 @@ export default function App() {
                   workers={activeWorkers}
                   plan={activePlan}
                   isLocked={activePlan.isLocked}
+                  canUseAi={canUseAi}
+                  onOpenAiAccess={() => setActiveTab('ai-access')}
                   onSaveWorker={handleSaveWorker}
                   onAddWorkersBulk={handleAddWorkersBulk}
                   onDeleteWorker={handleDeleteWorker}
@@ -1031,6 +1156,8 @@ export default function App() {
                   projects={activePlan.projects}
                   workers={activeWorkers}
                   isLocked={activePlan.isLocked}
+                  canUseAi={canUseAi}
+                  onOpenAiAccess={() => setActiveTab('ai-access')}
                   onSaveProject={handleSaveProject}
                   onAddProjectsBulk={handleAddProjectsBulk}
                   onDeleteProject={handleDeleteProject}
@@ -1077,6 +1204,22 @@ export default function App() {
                     )
                   }
                   onOpenGuide={() => setActiveTab('guide')}
+                />
+              )}
+
+              {activeTab === 'ai-access' && (
+                <AiAccessView
+                  user={authUser}
+                  authReady={authReady}
+                  isSuperAdmin={isSuperAdmin}
+                  myRequest={myAiRequest}
+                  allRequests={allAiRequests}
+                  loading={aiAccessLoading}
+                  onSignIn={handleGoogleSignIn}
+                  onRefresh={refreshAiAccess}
+                  onSubmitRequest={handleSubmitAiAccessRequest}
+                  onReviewRequest={handleReviewAiAccessRequest}
+                  onDeleteRequest={handleDeleteAiAccessRequest}
                 />
               )}
 

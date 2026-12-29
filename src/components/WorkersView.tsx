@@ -23,6 +23,8 @@ interface WorkersViewProps {
   workers: Worker[];
   plan: FiscalPlanSnapshot;
   isLocked: boolean;
+  canUseAi: boolean;
+  onOpenAiAccess: () => void;
   onSaveWorker: (worker: Worker) => void;
   onAddWorkersBulk: (newWorkers: Worker[], mergeDuplicates?: boolean) => void;
   onDeleteWorker: (workerId: string) => void;
@@ -45,6 +47,8 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
   workers,
   plan,
   isLocked,
+  canUseAi,
+  onOpenAiAccess,
   onSaveWorker,
   onAddWorkersBulk,
   onDeleteWorker,
@@ -313,7 +317,15 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
           <button
             type="button"
             disabled={isLocked || ocrLoading}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!canUseAi) {
+                setOcrError(
+                  'Tài khoản chưa được cấp quyền sử dụng AI. Hãy gửi yêu cầu để quản trị chính phê duyệt trước khi quét ảnh CCCD.'
+                );
+                return;
+              }
+              fileInputRef.current?.click();
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {ocrLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
@@ -367,11 +379,22 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
       </div>
 
       {ocrError && (
-        <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 text-sm text-red-800 flex items-center justify-between gap-4">
+        <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
           <span>{ocrError}</span>
-          <button type="button" onClick={() => setOcrError(null)} className="text-red-700 hover:text-red-900">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {!canUseAi && (
+              <button
+                type="button"
+                onClick={onOpenAiAccess}
+                className="px-2.5 py-1 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded whitespace-nowrap"
+              >
+                Gửi yêu cầu quyền AI
+              </button>
+            )}
+            <button type="button" onClick={() => setOcrError(null)} className="text-amber-700 hover:text-amber-950">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 

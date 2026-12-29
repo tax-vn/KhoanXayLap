@@ -1,3 +1,5 @@
+import { auth } from '../firebase';
+
 export interface OcrWorkerCandidate {
   fullName: string;
   cccd: string;
@@ -10,6 +12,20 @@ export interface SuggestedWorkItem {
   name: string;
   unit: string;
   unitPrice: number;
+}
+
+async function getAiAuthHeaders(): Promise<Record<string, string>> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error(
+      'Vui lòng đăng nhập tài khoản Google (Cloud) và gửi yêu cầu cấp quyền AI trước khi sử dụng tính năng này.'
+    );
+  }
+  const idToken = await currentUser.getIdToken();
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${idToken}`,
+  };
 }
 
 async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | null> {
@@ -41,10 +57,11 @@ function fileToBase64(file: File): Promise<{ mimeType: string; data: string; fil
 }
 
 export async function ocrCccdBatch(files: File[]): Promise<OcrWorkerCandidate[]> {
+  const headers = await getAiAuthHeaders();
   const images = await Promise.all(files.map(fileToBase64));
   const res = await fetch('/api/ai/ocr-cccd', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ images }),
   });
   const data = await parseJsonSafe(res);
@@ -64,9 +81,10 @@ export async function suggestWorkItemsAI(
   location: string,
   budget: number
 ): Promise<SuggestedWorkItem[]> {
+  const headers = await getAiAuthHeaders();
   const res = await fetch('/api/ai/suggest-work-items', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ projectName, location, budget }),
   });
   const data = await parseJsonSafe(res);

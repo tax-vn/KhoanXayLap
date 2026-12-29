@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { authorizeAiRequest } from './server/aiAuthGuard';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +32,12 @@ async function startServer() {
 
   // Auxiliary AI Task 1: Batch OCR Vietnamese CCCD images into worker records
   app.post('/api/ai/ocr-cccd', async (req, res) => {
+    const authCheck = await authorizeAiRequest(req.headers.authorization);
+    if (!authCheck.allowed) {
+      res.status(authCheck.status).json({ error: authCheck.error });
+      return;
+    }
+
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
@@ -109,6 +116,12 @@ async function startServer() {
 
   // Auxiliary AI Task 2: Suggest construction work items & Vietnamese market labor unit prices
   app.post('/api/ai/suggest-work-items', async (req, res) => {
+    const authCheck = await authorizeAiRequest(req.headers.authorization);
+    if (!authCheck.allowed) {
+      res.status(authCheck.status).json({ error: authCheck.error });
+      return;
+    }
+
     const ai = getGeminiClient();
     if (!ai) {
       res.status(503).json({
