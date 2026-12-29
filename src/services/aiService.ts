@@ -12,11 +12,21 @@ export interface SuggestedWorkItem {
   unitPrice: number;
 }
 
+async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | null> {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) return null;
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export async function checkAiStatus(): Promise<boolean> {
   try {
     const res = await fetch('/api/ai/status');
     if (!res.ok) return false;
-    const data = await res.json();
+    const data = await parseJsonSafe(res);
     return Boolean(data?.configured);
   } catch {
     return false;
@@ -48,11 +58,16 @@ export async function ocrCccdBatch(files: File[]): Promise<OcrWorkerCandidate[]>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ images }),
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Lỗi khi quét CCCD qua AI.');
+  const data = await parseJsonSafe(res);
+  if (!data) {
+    throw new Error(
+      'Tính năng quét ảnh CCCD bằng AI chỉ hoạt động khi có máy chủ API (không hỗ trợ trên trang tĩnh GitHub Pages). Vui lòng dùng nút "Nhập mẫu Excel" hoặc nhập thủ công.'
+    );
   }
-  return Array.isArray(data?.workers) ? data.workers : [];
+  if (!res.ok) {
+    throw new Error(String(data.error || 'Lỗi khi quét CCCD qua AI.'));
+  }
+  return Array.isArray(data.workers) ? (data.workers as OcrWorkerCandidate[]) : [];
 }
 
 export async function suggestWorkItemsAI(
@@ -65,9 +80,14 @@ export async function suggestWorkItemsAI(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ projectName, location, budget }),
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data?.error || 'Lỗi khi gợi ý hạng mục qua AI.');
+  const data = await parseJsonSafe(res);
+  if (!data) {
+    throw new Error(
+      'Tính năng gợi ý hạng mục bằng AI chỉ hoạt động khi có máy chủ API (không hỗ trợ trên trang tĩnh GitHub Pages). Hãy chọn trực tiếp từ Thư viện hạng mục xây dựng hoặc dùng nút "Nhập HM (.xlsx)".'
+    );
   }
-  return Array.isArray(data?.items) ? data.items : [];
+  if (!res.ok) {
+    throw new Error(String(data.error || 'Lỗi khi gợi ý hạng mục qua AI.'));
+  }
+  return Array.isArray(data.items) ? (data.items as SuggestedWorkItem[]) : [];
 }
