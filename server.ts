@@ -163,6 +163,46 @@ async function startServer() {
   });
 
   if (!isProduction) {
+    // HMR is disabled in the Cloud Run preview environment. Serve a minimal
+    // zero-WebSocket /@vite/client module so CSS/ESM imports work cleanly
+    // without @vite/client attempting to connect to an unreachable HMR socket.
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript').send(`
+export class ErrorOverlay extends HTMLElement {}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function updateStyle(id, content) {
+  let style = document.querySelector(\`style[data-vite-dev-id="\${id}"]\`);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    document.head.appendChild(style);
+  }
+  style.textContent = content;
+}
+export function removeStyle(id) {
+  const style = document.querySelector(\`style[data-vite-dev-id="\${id}"]\`);
+  if (style) style.remove();
+}
+export function injectQuery(url) {
+  return url;
+}
+`);
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
