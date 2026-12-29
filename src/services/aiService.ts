@@ -41,16 +41,17 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | n
 
 function buildNonJsonErrorMessage(res: Response, fallbackHint: string): string {
   const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   if (host.endsWith('.github.io')) {
-    return `Bạn đang mở bản tĩnh GitHub Pages (${host}) nên không có máy chủ API cho AI. Hãy mở đúng đường link Cloudflare Workers hoặc AI Studio để dùng AI, hoặc ${fallbackHint}.`;
+    return `Bạn đang mở bản tĩnh GitHub Pages (${origin}) nên không có máy chủ API cho AI. Hãy mở đúng đường link Cloudflare Workers hoặc AI Studio để dùng AI, hoặc ${fallbackHint}.`;
   }
   if (res.status === 404 || res.status === 405) {
-    return `Đường dẫn API AI không tồn tại trên máy chủ hiện tại (HTTP ${res.status}). Nếu bạn triển khai trên Cloudflare, hãy kiểm tra Worker đang chạy đúng mã nguồn (không phải chế độ static-only) và đã đồng bộ mã mới nhất; hoặc ${fallbackHint}.`;
+    return `Máy chủ tại ${origin} từ chối yêu cầu API AI (HTTP ${res.status} — máy chủ đang trả về chế độ tệp tĩnh, chưa chạy Worker cho /api/*). Hãy kiểm tra bạn đang mở đúng link Cloudflare Workers (không phải tên miền trỏ GitHub Pages), đồng bộ bản cập nhật mới nhất lên GitHub để Cloudflare build lại với cấu hình run_worker_first: true; hoặc ${fallbackHint}.`;
   }
   if (res.status === 504 || res.status === 502 || res.status === 524) {
-    return `Máy chủ AI phản hồi quá thời gian chờ (HTTP ${res.status}). Vui lòng nhấn thử lại sau vài giây.`;
+    return `Máy chủ AI tại ${origin} phản hồi quá thời gian chờ (HTTP ${res.status}). Vui lòng nhấn thử lại sau vài giây.`;
   }
-  return `Máy chủ AI trả về định dạng không hợp lệ (HTTP ${res.status}). Vui lòng tải lại trang (Ctrl+F5) và thử lại, hoặc ${fallbackHint}.`;
+  return `Máy chủ AI tại ${origin} trả về định dạng không hợp lệ (HTTP ${res.status}). Vui lòng tải lại trang (Ctrl+F5) và thử lại, hoặc ${fallbackHint}.`;
 }
 
 function fileToBase64(file: File): Promise<{ mimeType: string; data: string; fileName: string }> {
