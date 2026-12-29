@@ -14,6 +14,11 @@ import {
   generateBatchAttendanceAndPayrollXlsx,
   generateWorkerRosterXlsx,
 } from './excelExporter';
+import {
+  generateMisaAccountingXlsx,
+  getDefaultMisaOptions,
+  MisaExportOptions,
+} from './misaExporter';
 
 function sanitizeFileSegment(input: string): string {
   return input
@@ -37,15 +42,17 @@ export async function exportFullAuditZipBundle(
   company: Company,
   workers: Worker[],
   plan: FiscalPlanSnapshot,
-  onProgress?: (p: ZipExportProgress) => void
+  onProgress?: (p: ZipExportProgress) => void,
+  misaOptions?: MisaExportOptions
 ): Promise<{ fileName: string; fileCount: number }> {
   const zip = new JSZip();
   const rootName = `HoSo_Khoan_${sanitizeFileSegment(company.mst)}_${company.fiscalYear}`;
   const root = zip.folder(rootName)!;
+  const resolvedMisa = misaOptions || getDefaultMisaOptions(company.accountingStandard || 'TT133');
 
-  // Estimate total files to generate
+  // Estimate total files to generate (includes MISA accounting Excel)
   const batchCount = plan.projects.reduce((s, p) => s + p.batches.length, 0);
-  const totalFiles = 4 + plan.projects.length * 3 + batchCount * 2;
+  const totalFiles = 5 + plan.projects.length * 3 + batchCount * 2;
   let completedFiles = 0;
 
   const tick = (currentFile: string) => {
@@ -74,6 +81,10 @@ export async function exportFullAuditZipBundle(
   tick('Danh_Sach_Nhan_Su_To_Doi.xlsx');
   const rosterXlsx = await generateWorkerRosterXlsx(company, workers);
   folderSummary.file(`Danh_Sach_Nhan_Su_To_Doi_${company.fiscalYear}.xlsx`, rosterXlsx);
+
+  tick(`Hach_Toan_MISA_${resolvedMisa.standard}.xlsx`);
+  const misaXlsx = await generateMisaAccountingXlsx(company, workers, plan, resolvedMisa);
+  folderSummary.file(`Hach_Toan_MISA_${resolvedMisa.standard}_${company.fiscalYear}.xlsx`, misaXlsx);
 
   // 2. 01_Cam_Ket_08_TNCN
   const folderCk08 = root.folder('01_Cam_Ket_08_TNCN')!;

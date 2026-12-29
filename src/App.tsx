@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AccountingStandard,
   Company,
   ConstructionProject,
   FiscalPlanSnapshot,
@@ -710,6 +711,13 @@ export default function App() {
               company={activeCompany}
               workers={activeWorkers}
               plan={activePlan}
+              onChangeAccountingStandard={(standard: AccountingStandard) =>
+                updateActiveCompanyData(
+                  { ...activeCompany, accountingStandard: standard },
+                  activeWorkers,
+                  activePlan
+                )
+              }
             />
           )}
         </main>

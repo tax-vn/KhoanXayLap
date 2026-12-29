@@ -9,7 +9,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { Company, WorkspaceStore } from '../types/schema';
+import { AccountingStandard, Company, WorkspaceStore } from '../types/schema';
 import { makeId } from '../engine/deterministicEngine';
 import {
   CleanupReport,
@@ -85,6 +85,7 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
       bankName: '',
       fiscalYear: 2026,
       pitDeductionAnnual: 186_000_000,
+      accountingStandard: 'TT133',
     });
   };
 
@@ -289,6 +290,21 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
                   Năm cũ: 132tr
                 </button>
               </div>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Chế độ kế toán mặc định (xuất định khoản MISA SME / AMIS)
+              </label>
+              <select
+                value={form.accountingStandard || 'TT133'}
+                onChange={(e) =>
+                  setForm({ ...form, accountingStandard: e.target.value as AccountingStandard })
+                }
+                className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-sm"
+              >
+                <option value="TT133">Thông tư 133/2016/TT-BTC (DNNVV — Hạch toán thẳng Nợ 154)</option>
+                <option value="TT99">Thông tư 99/2025/TT-BTC (Thay thế TT 200 từ 2026 — Nợ 622 → Kết chuyển 154)</option>
+              </select>
             </div>
           </form>
 

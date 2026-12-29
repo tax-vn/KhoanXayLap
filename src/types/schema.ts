@@ -1,6 +1,7 @@
 export type WorkerRole = 'TO_TRUONG' | 'THO_CHINH' | 'THO_PHU';
 export type TaxMethod = 'KHAU_TRU_10' | 'CAM_KET_08';
 export type PaymentMethod = 'CHUYEN_KHOAN_CA_NHAN' | 'CHUYEN_KHOAN_TO_TRUONG' | 'TIEN_MAT';
+export type AccountingStandard = 'TT133' | 'TT99';
 
 export interface Company {
   id: string;
@@ -13,6 +14,7 @@ export interface Company {
   bankName: string;
   fiscalYear: number; // VD: 2026
   pitDeductionAnnual: number; // Mặc định 186000000 cho 2026 (có thể chỉnh thành 132000000 cho năm cũ)
+  accountingStandard?: AccountingStandard; // Mặc định: TT133 (SME) hoặc TT99 (thay thế TT200 từ 2026)
 }
 
 export interface Worker {

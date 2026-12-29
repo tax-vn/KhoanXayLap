@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookCheck,
   CheckCircle2,
   Download,
   FileArchive,
@@ -8,8 +9,15 @@ import {
   FolderOpen,
   Loader2,
 } from 'lucide-react';
-import { Company, FiscalPlanSnapshot, Worker } from '../types/schema';
+import { AccountingStandard, Company, FiscalPlanSnapshot, Worker } from '../types/schema';
 import type { ZipExportProgress } from '../exporters/zipExporter';
+import {
+  buildMisaJournalEntries,
+  getDefaultMisaOptions,
+  MisaDetailMode,
+  MisaExportOptions,
+  MisaPayableAccount,
+} from '../engine/misaJournalEngine';
 import { downloadBlob } from '../exporters/downloadBlob';
 import { formatVND } from '../exporters/vietnameseMoney';
 
@@ -17,30 +25,66 @@ interface ExportCenterViewProps {
   company: Company;
   workers: Worker[];
   plan: FiscalPlanSnapshot;
+  onChangeAccountingStandard?: (standard: AccountingStandard) => void;
 }
 
 export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
   company,
   workers,
   plan,
+  onChangeAccountingStandard,
 }) => {
   const [exportingZip, setExportingZip] = useState(false);
   const [progress, setProgress] = useState<ZipExportProgress | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [lastExportMsg, setLastExportMsg] = useState<string | null>(null);
 
+  const [misaOptions, setMisaOptions] = useState<MisaExportOptions>(() =>
+    getDefaultMisaOptions(company.accountingStandard || 'TT133')
+  );
+  const [previewSheet, setPreviewSheet] = useState<'NVK' | 'PAY'>('NVK');
+
+  useEffect(() => {
+    const std = company.accountingStandard || 'TT133';
+    setMisaOptions((prev) =>
+      prev.standard === std
+        ? prev
+        : {
+            ...prev,
+            standard: std,
+            payableAccount: std === 'TT133' ? '334' : '3348',
+          }
+    );
+  }, [company.id, company.accountingStandard]);
+
   const workerMap = new Map(workers.map((w) => [w.id, w]));
   const totalBatches = plan.projects.reduce((s, p) => s + p.batches.length, 0);
-  const estimatedFileCount = 4 + plan.projects.length * 3 + totalBatches * 2;
+  const estimatedFileCount = 5 + plan.projects.length * 3 + totalBatches * 2;
   const errorCount = plan.risks.filter((r) => r.severity === 'ERROR').length;
+
+  const misaSummary = useMemo(
+    () => buildMisaJournalEntries(company, workers, plan, misaOptions),
+    [company, workers, plan, misaOptions]
+  );
+
+  const handleSelectStandard = (standard: AccountingStandard) => {
+    setMisaOptions((prev) => ({
+      ...prev,
+      standard,
+      payableAccount: standard === 'TT133' ? '334' : '3348',
+    }));
+    onChangeAccountingStandard?.(standard);
+  };
 
   const handleExportZip = async () => {
     setExportingZip(true);
     setLastExportMsg(null);
     try {
       const { exportFullAuditZipBundle } = await import('../exporters/zipExporter');
-      const res = await exportFullAuditZipBundle(company, workers, plan, setProgress);
-      setLastExportMsg(`Đã xuất thành công ${res.fileName} (${res.fileCount} chứng từ Word & Excel công thức động).`);
+      const res = await exportFullAuditZipBundle(company, workers, plan, setProgress, misaOptions);
+      setLastExportMsg(
+        `Đã xuất thành công ${res.fileName} (${res.fileCount} chứng từ Word, Excel công thức động & file định khoản MISA ${misaOptions.standard}).`
+      );
     } finally {
       setExportingZip(false);
     }
@@ -56,6 +100,8 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
     }
   };
 
+  const previewRows = previewSheet === 'NVK' ? misaSummary.nvkRows : misaSummary.paymentRows;
+
   return (
     <div className="space-y-6">
       {/* Primary 1-Click ZIP Export Banner */}
@@ -66,7 +112,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
               Xuất trọn bộ Hồ sơ Khoán Nhân công Năm {company.fiscalYear} (.ZIP)
             </h2>
             <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">
-              Sinh trực tiếp phía trình duyệt toàn bộ <strong>{estimatedFileCount} file</strong> gồm văn bản Word chuẩn Nghị định 30 (Times New Roman 13pt, Quốc hiệu Tiêu ngữ, chữ ký) và sổ Excel công thức động (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">SUM</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">COUNTIF</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">SUMIF</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">ROUND</code>), đóng gói theo cây thư mục giải trình thanh tra thuế.
+              Sinh trực tiếp phía trình duyệt toàn bộ <strong>{estimatedFileCount} file</strong> gồm văn bản Word chuẩn Nghị định 30 (Times New Roman 13pt, Quốc hiệu Tiêu ngữ, chữ ký), sổ Excel công thức động (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">SUM</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">COUNTIF</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">SUMIF</code>, <code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">ROUND</code>) và file định khoản import MISA SME/AMIS theo {misaOptions.standard === 'TT133' ? 'Thông tư 133' : 'Thông tư 99'}.
             </p>
             <div className="mt-3 text-xs text-slate-500">
               MST {company.mst} · {plan.projects.length} công trình · {totalBatches} đợt nghiệm thu ·{' '}
@@ -114,6 +160,260 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
             <span>{lastExportMsg}</span>
           </div>
         )}
+      </section>
+
+      {/* MISA SME / AMIS Accounting Import Section (TT 133/2016 & TT 99/2025) */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <BookCheck className="w-5 h-5 text-blue-700 mt-0.5 shrink-0" />
+            <div>
+              <h3 className="text-base font-semibold text-slate-900">
+                Xuất Excel Định khoản Ghi sổ MISA SME / MISA AMIS Kế toán
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Tự động định khoản sẵn theo Thông tư 133/2016 hoặc Thông tư 99/2025 (thay thế TT 200), gồm 4 sheet: NVK hạch toán chi phí & thuế TNCN, {misaSummary.paymentVoucherType === 'PC' ? 'Phiếu chi (TK 1111)' : 'Ủy nhiệm chi (TK 1121)'}, Danh mục Công trình/Đối tượng và Bảng đối chiếu SUMIF.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={busyKey !== null || misaSummary.nvkRows.length === 0}
+            onClick={() =>
+              runSingleDownload('misa-xlsx', async () => {
+                const { generateMisaAccountingXlsx } = await import('../exporters/misaExporter');
+                return {
+                  blob: await generateMisaAccountingXlsx(company, workers, plan, misaOptions),
+                  filename: `Hach_Toan_MISA_${misaOptions.standard}_${company.mst}_${company.fiscalYear}.xlsx`,
+                };
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            {busyKey === 'misa-xlsx' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+            )}
+            Tải Excel Import MISA ({misaOptions.standard})
+          </button>
+        </div>
+
+        {/* Accounting Configuration Controls */}
+        <div className="px-6 py-4 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div>
+            <label className="block font-medium text-slate-700 mb-1.5">Chế độ kế toán áp dụng</label>
+            <div className="inline-flex w-full p-0.5 bg-slate-200/80 rounded-md">
+              <button
+                type="button"
+                onClick={() => handleSelectStandard('TT133')}
+                className={`flex-1 py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap ${
+                  misaOptions.standard === 'TT133'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                TT 133 (TK 154)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectStandard('TT99')}
+                className={`flex-1 py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap ${
+                  misaOptions.standard === 'TT99'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                TT 99 (TK 622→154)
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1.5">TK Phải trả người lao động</label>
+            <select
+              value={misaOptions.payableAccount}
+              onChange={(e) =>
+                setMisaOptions((prev) => ({
+                  ...prev,
+                  payableAccount: e.target.value as MisaPayableAccount,
+                }))
+              }
+              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md font-mono text-slate-900"
+            >
+              <option value="334">334 — Phải trả NLĐ (cấp 1)</option>
+              <option value="3348">3348 — Phải trả NLĐ khác (khoán)</option>
+              <option value="3341">3341 — Phải trả công nhân viên</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1.5">Chi tiết đối tượng hạch toán</label>
+            <select
+              value={misaOptions.detailMode}
+              onChange={(e) =>
+                setMisaOptions((prev) => ({
+                  ...prev,
+                  detailMode: e.target.value as MisaDetailMode,
+                }))
+              }
+              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md text-slate-900"
+            >
+              <option value="BY_WORKER">Chi tiết từng công nhân (khuyến nghị)</option>
+              <option value="BY_LEADER">Gộp theo Tổ trưởng từng đợt</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1.5">Mã khoản mục chi phí (KMCP)</label>
+            <input
+              type="text"
+              value={misaOptions.costItemCode}
+              onChange={(e) =>
+                setMisaOptions((prev) => ({ ...prev, costItemCode: e.target.value.toUpperCase() }))
+              }
+              placeholder="NCTT"
+              className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md font-mono text-slate-900"
+            />
+          </div>
+
+          {misaOptions.standard === 'TT99' && (
+            <div className="md:col-span-2 lg:col-span-4 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={misaOptions.includeClosingEntryTT99}
+                  onChange={(e) =>
+                    setMisaOptions((prev) => ({
+                      ...prev,
+                      includeClosingEntryTT99: e.target.checked,
+                    }))
+                  }
+                  className="rounded border-slate-300 text-blue-700"
+                />
+                <span>
+                  Tự động kèm bút toán kết chuyển cuối đợt <strong className="font-mono text-slate-900">Nợ TK 154 / Có TK 622</strong> theo Thông tư 99/2025/TT-BTC (đảm bảo TK 622 không có số dư cuối kỳ)
+                </span>
+              </label>
+            </div>
+          )}
+        </div>
+
+        {/* 4 Accounting Summary Figures */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 border-b border-slate-200">
+          <div className="p-4">
+            <div className="text-xs text-slate-500">
+              Ghi nhận chi phí (Nợ {misaSummary.costDebitAccount} / Có {misaSummary.payableAccount})
+            </div>
+            <div className="mt-1 text-base font-mono tabular-nums font-semibold text-slate-900">
+              {formatVND(misaSummary.totalCost)} đ
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-slate-500">
+              Khấu trừ TNCN (Nợ {misaSummary.payableAccount} / Có 3335)
+            </div>
+            <div className="mt-1 text-base font-mono tabular-nums font-semibold text-slate-900">
+              {formatVND(misaSummary.totalTax)} đ
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-slate-500">
+              Chi trả thực lĩnh (Nợ {misaSummary.payableAccount} / Có {misaSummary.cashAccount})
+            </div>
+            <div className="mt-1 text-base font-mono tabular-nums font-semibold text-emerald-700">
+              {formatVND(misaSummary.totalNetPaid)} đ
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-slate-500">Tổng dòng định khoản xuất MISA</div>
+            <div className="mt-1 text-base font-mono tabular-nums font-semibold text-slate-900">
+              {misaSummary.nvkRows.length} NVK · {misaSummary.paymentRows.length} {misaSummary.paymentVoucherType}
+            </div>
+          </div>
+        </div>
+
+        {/* Live Journal Entries Preview */}
+        <div className="px-6 py-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md text-xs">
+            <button
+              type="button"
+              onClick={() => setPreviewSheet('NVK')}
+              className={`px-3 py-1 font-medium rounded transition-colors ${
+                previewSheet === 'NVK' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Sheet 1: NVK Hạch toán ({misaSummary.nvkRows.length} dòng)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewSheet('PAY')}
+              className={`px-3 py-1 font-medium rounded transition-colors ${
+                previewSheet === 'PAY' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Sheet 2: {misaSummary.paymentVoucherType === 'PC' ? 'Phiếu chi (PC)' : 'Ủy nhiệm chi (UNC)'} ({misaSummary.paymentRows.length} dòng)
+            </button>
+          </div>
+          <span className="text-xs text-slate-500">
+            Hiển thị trước {Math.min(8, previewRows.length)}/{previewRows.length} dòng bút toán đầu tiên
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                <th className="py-2.5 px-4 whitespace-nowrap">Ngày HT</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Số CT</th>
+                <th className="py-2.5 px-3">Diễn giải chi tiết</th>
+                <th className="py-2.5 px-3 text-center whitespace-nowrap">TK Nợ</th>
+                <th className="py-2.5 px-3 text-center whitespace-nowrap">TK Có</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Số tiền (đ)</th>
+                <th className="py-2.5 px-3 whitespace-nowrap">Đối tượng</th>
+                <th className="py-2.5 px-4 whitespace-nowrap">Mã CT</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {previewRows.slice(0, 8).map((row, idx) => (
+                <tr key={idx} className="hover:bg-slate-50/70">
+                  <td className="py-2 px-4 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                    {row.postingDate}
+                  </td>
+                  <td className="py-2 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                    {row.voucherNo}
+                  </td>
+                  <td className="py-2 px-3 text-slate-800 max-w-md truncate" title={row.lineDescription}>
+                    {row.lineDescription}
+                  </td>
+                  <td className="py-2 px-3 text-center font-mono font-semibold text-blue-700 whitespace-nowrap">
+                    {row.debitAccount}
+                  </td>
+                  <td className="py-2 px-3 text-center font-mono font-semibold text-slate-900 whitespace-nowrap">
+                    {row.creditAccount}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                    {formatVND(row.amount)}
+                  </td>
+                  <td className="py-2 px-3 font-mono text-slate-600 whitespace-nowrap">
+                    {row.objectCode || '—'}
+                  </td>
+                  <td className="py-2 px-4 font-mono text-slate-700 whitespace-nowrap">
+                    {row.projectCode}
+                  </td>
+                </tr>
+              ))}
+              {previewRows.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-6 text-center text-slate-500">
+                    Chưa có đợt nghiệm thu nào được phân bổ. Hãy chạy "Rải chi phí tự động" để sinh định khoản MISA.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {/* Master Annual Documents */}
