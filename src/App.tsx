@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Building2,
   CalendarRange,
   ChevronRight,
@@ -43,9 +44,10 @@ import { ProjectsView } from './components/ProjectsView';
 import { DistributionView } from './components/DistributionView';
 import { RiskAuditView } from './components/RiskAuditView';
 import { ExportCenterView } from './components/ExportCenterView';
+import { GuideView } from './components/GuideView';
 import { CompanySettingsModal } from './components/CompanySettingsModal';
 
-type NavTab = 'overview' | 'workers' | 'projects' | 'distribution' | 'risks' | 'export';
+type NavTab = 'overview' | 'workers' | 'projects' | 'distribution' | 'risks' | 'export' | 'guide';
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -58,6 +60,7 @@ const NAV_ITEMS: Array<{
   { id: 'distribution', label: 'Rải chi phí & Chấm công', icon: CalendarRange },
   { id: 'risks', label: 'Kiểm tra Rủi ro', icon: ShieldAlert },
   { id: 'export', label: 'Xuất Hồ sơ ZIP', icon: FileArchive },
+  { id: 'guide', label: 'Hướng dẫn & Định khoản', icon: BookOpen },
 ];
 
 export default function App() {
@@ -718,6 +721,14 @@ export default function App() {
                   activePlan
                 )
               }
+              onOpenGuide={() => setActiveTab('guide')}
+            />
+          )}
+
+          {activeTab === 'guide' && (
+            <GuideView
+              company={activeCompany}
+              onNavigate={(t) => setActiveTab(t)}
             />
           )}
         </main>

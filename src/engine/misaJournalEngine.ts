@@ -7,7 +7,38 @@ import {
 import { formatDateVN } from '../exporters/vietnameseMoney';
 
 export type MisaDetailMode = 'BY_WORKER' | 'BY_LEADER';
-export type MisaPayableAccount = '334' | '3341' | '3348';
+export type MisaPayableAccount = '334' | '3348' | '3341' | '331' | '3388';
+
+export const MISA_PAYABLE_ACCOUNT_META: Record<
+  MisaPayableAccount,
+  { name: string; shortLabel: string; note: string }
+> = {
+  '334': {
+    name: 'Phải trả người lao động (cấp 1)',
+    shortLabel: '334 — Phải trả NLĐ (TT 133 chuẩn)',
+    note: 'Khớp trực tiếp Sổ cái 334 với tờ khai quyết toán 05-2/BK-QTT-TNCN; dư cuối kỳ = 0 khi chi trả đủ.',
+  },
+  '3348': {
+    name: 'Phải trả người lao động khác (nhân công khoán/thời vụ)',
+    shortLabel: '3348 — Phải trả NLĐ khác (Khuyến nghị tách BHXH)',
+    note: 'Tách bạch với TK 3341 (nhân viên đóng BHXH) nhưng vẫn khớp tổng 334 với 05/QTT-TNCN; dư cuối = 0.',
+  },
+  '3341': {
+    name: 'Phải trả công nhân viên',
+    shortLabel: '3341 — Phải trả công nhân viên',
+    note: 'Dùng khi đơn vị hạch toán chung nhân công khoán vào TK 3341; cần giải trình tách quỹ đóng BHXH.',
+  },
+  '331': {
+    name: 'Phải trả cho người bán / Tổ đội nhận khoán',
+    shortLabel: '331 — Phải trả người bán / Đội khoán (Công nợ)',
+    note: 'Thuận tiện theo dõi công nợ tạm ứng – thanh toán từng tổ đội trên MISA; cuối năm lập bảng đối chiếu sang 05-2/BK-QTT-TNCN.',
+  },
+  '3388': {
+    name: 'Phải trả, phải nộp khác (Khoán nhân công ngoài quỹ lương)',
+    shortLabel: '3388 — Phải trả, phải nộp khác',
+    note: 'Tách hoàn toàn khỏi quỹ lương 334; cuối năm nhớ cộng phần tiền công trên 3388 khi đối chiếu tờ khai 05-2BK.',
+  },
+};
 
 export interface MisaExportOptions {
   standard: AccountingStandard;

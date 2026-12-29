@@ -7,6 +7,7 @@ import {
 import { formatDateVN } from './vietnameseMoney';
 import {
   buildMisaJournalEntries,
+  MISA_PAYABLE_ACCOUNT_META,
   MisaExportOptions,
 } from '../engine/misaJournalEngine';
 
@@ -17,7 +18,11 @@ export type {
   MisaPayableAccount,
   MisaPreviewSummary,
 } from '../engine/misaJournalEngine';
-export { buildMisaJournalEntries, getDefaultMisaOptions } from '../engine/misaJournalEngine';
+export {
+  buildMisaJournalEntries,
+  getDefaultMisaOptions,
+  MISA_PAYABLE_ACCOUNT_META,
+} from '../engine/misaJournalEngine';
 
 const FONT_NAME = 'Times New Roman';
 const MONEY_FMT = '#,##0';
@@ -393,6 +398,8 @@ export async function generateMisaAccountingXlsx(
     wsCheck.getColumn(i + 1).width = w;
   });
 
+  const payableMeta = MISA_PAYABLE_ACCOUNT_META[options.payableAccount];
+
   const accountRows: Array<{ acc: string; name: string; note: string }> =
     options.standard === 'TT99'
       ? [
@@ -410,11 +417,8 @@ export async function generateMisaAccountingXlsx(
           },
           {
             acc: options.payableAccount,
-            name:
-              options.payableAccount === '3348'
-                ? 'Phải trả người lao động khác (nhân công khoán)'
-                : 'Phải trả người lao động',
-            note: 'Phải bằng 0 sau khi khấu trừ thuế TNCN và chi trả đủ',
+            name: payableMeta.name,
+            note: payableMeta.note,
           },
           {
             acc: '3335',
@@ -435,8 +439,8 @@ export async function generateMisaAccountingXlsx(
           },
           {
             acc: options.payableAccount,
-            name: 'Phải trả người lao động',
-            note: 'Phải bằng 0 sau khi khấu trừ thuế TNCN và chi trả đủ',
+            name: payableMeta.name,
+            note: payableMeta.note,
           },
           {
             acc: '3335',
@@ -506,12 +510,16 @@ export async function generateMisaAccountingXlsx(
 
   // Practical 4-step import guide for MISA SME / AMIS
   const guideStart = totalCheckIdx + 2;
+  const objectHint =
+    options.payableAccount === '331'
+      ? 'Danh mục Nhà cung cấp (vì đang chọn TK 331)'
+      : 'Danh mục Nhân viên / Đối tượng';
   const guideLines = [
     'HƯỚNG DẪN 4 BƯỚC NHẬP KHẨU VÀO MISA SME / MISA AMIS KẾ TOÁN:',
-    'Bước 1: Khai báo hoặc Import trước Danh mục Công trình / ĐTTHCP và Danh mục Đối tượng (Nhân viên) từ Sheet [DM_Doi_Tuong_Cong_Trinh], và tạo Khoản mục chi phí "' + (options.costItemCode.trim() || 'NCTT') + '".',
+    `Bước 1: Khai báo hoặc Import trước Danh mục Công trình / ĐTTHCP và ${objectHint} từ Sheet [DM_Doi_Tuong_Cong_Trinh], và tạo Khoản mục chi phí "${options.costItemCode.trim() || 'NCTT'}".`,
     'Bước 2: Mở Phân hệ Tổng hợp → Chứng từ nghiệp vụ khác → Nhập từ Excel → Chọn Sheet [NVK_Hach_Toan_Khoan] (Dòng tiêu đề = 1). MISA sẽ tự ghép cột Ngày hạch toán, Số chứng từ, TK Nợ, TK Có, Số tiền, Mã công trình.',
     `Bước 3: Mở Phân hệ ${isCash ? 'Quỹ → Phiếu chi' : 'Ngân hàng → Chi tiền gửi (Ủy nhiệm chi)'} → Nhập từ Excel → Chọn Sheet [${paySheetName}] (Dòng tiêu đề = 1) để ghi nhận thanh toán thực lĩnh cho công nhân/tổ đội.`,
-    `Bước 4: Kiểm tra lại Bảng cân đối tài khoản trên MISA: TK ${options.payableAccount} (Phải trả NLĐ) dư cuối kỳ = 0; ${options.standard === 'TT99' ? 'TK 622 dư cuối kỳ = 0; ' : ''}TK 154 tập hợp đủ chi phí nhân công theo từng Mã công trình.`,
+    `Bước 4: Kiểm tra lại Bảng cân đối tài khoản trên MISA: TK ${options.payableAccount} (${payableMeta.name}) dư cuối kỳ = 0; ${options.standard === 'TT99' ? 'TK 622 dư cuối kỳ = 0; ' : ''}TK 154 tập hợp đủ chi phí nhân công theo từng Mã công trình.`,
   ];
 
   guideLines.forEach((line, i) => {

@@ -14,6 +14,7 @@ import type { ZipExportProgress } from '../exporters/zipExporter';
 import {
   buildMisaJournalEntries,
   getDefaultMisaOptions,
+  MISA_PAYABLE_ACCOUNT_META,
   MisaDetailMode,
   MisaExportOptions,
   MisaPayableAccount,
@@ -26,6 +27,7 @@ interface ExportCenterViewProps {
   workers: Worker[];
   plan: FiscalPlanSnapshot;
   onChangeAccountingStandard?: (standard: AccountingStandard) => void;
+  onOpenGuide?: () => void;
 }
 
 export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
@@ -33,6 +35,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
   workers,
   plan,
   onChangeAccountingStandard,
+  onOpenGuide,
 }) => {
   const [exportingZip, setExportingZip] = useState(false);
   const [progress, setProgress] = useState<ZipExportProgress | null>(null);
@@ -231,7 +234,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1.5">TK Phải trả người lao động</label>
+            <label className="block font-medium text-slate-700 mb-1.5">TK Công nợ / Phải trả đối ứng</label>
             <select
               value={misaOptions.payableAccount}
               onChange={(e) =>
@@ -242,9 +245,11 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
               }
               className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-md font-mono text-slate-900"
             >
-              <option value="334">334 — Phải trả NLĐ (cấp 1)</option>
-              <option value="3348">3348 — Phải trả NLĐ khác (khoán)</option>
-              <option value="3341">3341 — Phải trả công nhân viên</option>
+              {(Object.keys(MISA_PAYABLE_ACCOUNT_META) as MisaPayableAccount[]).map((acc) => (
+                <option key={acc} value={acc}>
+                  {MISA_PAYABLE_ACCOUNT_META[acc].shortLabel}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -278,8 +283,24 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
             />
           </div>
 
+          <div className="md:col-span-2 lg:col-span-4 pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70">
+            <span className="text-xs text-slate-600">
+              <strong className="font-mono text-slate-900">TK {misaOptions.payableAccount}:</strong>{' '}
+              {MISA_PAYABLE_ACCOUNT_META[misaOptions.payableAccount].note}
+            </span>
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0"
+              >
+                Xem hướng dẫn chi tiết định khoản & nhập MISA →
+              </button>
+            )}
+          </div>
+
           {misaOptions.standard === 'TT99' && (
-            <div className="md:col-span-2 lg:col-span-4 pt-1">
+            <div className="md:col-span-2 lg:col-span-4">
               <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
