@@ -477,6 +477,45 @@ export async function syncWorkspaceToCloud(
     }
   }
 
+  const isNotFoundError = (err: unknown): boolean => {
+    const code = (err as { code?: string })?.code || '';
+    const msg = err instanceof Error ? err.message : String(err);
+    return code === 'not-found' || msg.includes('No document to update');
+  };
+
+  const updateCompanyRespectingLock = async (
+    compRef: ReturnType<typeof doc>,
+    companyPayload: ReturnType<typeof buildCompanyPayload>,
+    serverIsLocked: boolean
+  ) => {
+    const { id: _id, ownerId: _ownerId, ...mutableCompanyFields } = companyPayload;
+    if (serverIsLocked && !companyPayload.isLocked) {
+      await updateDoc(compRef, {
+        isLocked: false,
+        lockedAt: '',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (serverIsLocked && companyPayload.isLocked) {
+      await updateDoc(compRef, {
+        mst: mutableCompanyFields.mst,
+        name: mutableCompanyFields.name,
+        address: mutableCompanyFields.address,
+        representative: mutableCompanyFields.representative,
+        repTitle: mutableCompanyFields.repTitle,
+        bankAccount: mutableCompanyFields.bankAccount,
+        bankName: mutableCompanyFields.bankName,
+        accountingStandard: mutableCompanyFields.accountingStandard,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(compRef, {
+        ...mutableCompanyFields,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  };
+
   // Step 2: Sync companies (create/update before their workers & projects)
   const currentCompanyIds = new Set<string>();
 
@@ -490,51 +529,41 @@ export async function syncWorkspaceToCloud(
     const compRef = doc(db, 'users', safeUid, 'companies', companyId);
     const compPath = `users/${safeUid}/companies/${companyId}`;
 
-    const existed = Boolean(nextIndex.companyHashes[companyId]);
-    if (!existed) {
+    const existedInIndex = Boolean(nextIndex.companyHashes[companyId]);
+    if (!existedInIndex) {
       try {
-        await setDoc(compRef, {
-          ...companyPayload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        const existingComp = await getDoc(compRef);
+        if (existingComp.exists()) {
+          const serverIsLocked = Boolean(existingComp.data()?.isLocked);
+          await updateCompanyRespectingLock(compRef, companyPayload, serverIsLocked);
+        } else {
+          await setDoc(compRef, {
+            ...companyPayload,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
         nextIndex.companyHashes[companyId] = compHash;
         nextIndex.companyLockedState[companyId] = companyPayload.isLocked;
         writtenCount++;
       } catch (error) {
-        handleFirestoreError(error, OperationType.CREATE, compPath);
+        handleFirestoreError(error, OperationType.WRITE, compPath);
       }
     } else if (nextIndex.companyHashes[companyId] !== compHash) {
       const wasLocked = Boolean(nextIndex.companyLockedState[companyId]);
-      const { id: _id, ownerId: _ownerId, ...mutableCompanyFields } = companyPayload;
       try {
-        // Respect Action-Based lock gate in firestore.rules:
-        // If transitioning from locked -> unlocked along with other edits, unlock first.
-        if (wasLocked && !companyPayload.isLocked) {
-          await updateDoc(compRef, {
-            isLocked: false,
-            lockedAt: '',
-            updatedAt: serverTimestamp(),
-          });
-        }
-        if (wasLocked && companyPayload.isLocked) {
-          // Only update profile / accountingStandard fields allowed while locked
-          await updateDoc(compRef, {
-            mst: mutableCompanyFields.mst,
-            name: mutableCompanyFields.name,
-            address: mutableCompanyFields.address,
-            representative: mutableCompanyFields.representative,
-            repTitle: mutableCompanyFields.repTitle,
-            bankAccount: mutableCompanyFields.bankAccount,
-            bankName: mutableCompanyFields.bankName,
-            accountingStandard: mutableCompanyFields.accountingStandard,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(compRef, {
-            ...mutableCompanyFields,
-            updatedAt: serverTimestamp(),
-          });
+        try {
+          await updateCompanyRespectingLock(compRef, companyPayload, wasLocked);
+        } catch (err) {
+          if (isNotFoundError(err)) {
+            await setDoc(compRef, {
+              ...companyPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            throw err;
+          }
         }
         nextIndex.companyHashes[companyId] = compHash;
         nextIndex.companyLockedState[companyId] = companyPayload.isLocked;
@@ -556,26 +585,46 @@ export async function syncWorkspaceToCloud(
       const wHash = hashPayload(workerPayload);
       const wRef = doc(db, 'users', safeUid, 'companies', companyId, 'workers', workerId);
       const wPath = `users/${safeUid}/companies/${companyId}/workers/${workerId}`;
+      const { id: _wId, ownerId: _wOwner, companyId: _wComp, ...mutableWorker } = workerPayload;
 
       if (!prevWorkers[workerId]) {
         try {
-          await setDoc(wRef, {
-            ...workerPayload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          const existingWorker = await getDoc(wRef);
+          if (existingWorker.exists()) {
+            await updateDoc(wRef, {
+              ...mutableWorker,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(wRef, {
+              ...workerPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
           nextWorkers[workerId] = wHash;
           writtenCount++;
         } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, wPath);
+          handleFirestoreError(error, OperationType.WRITE, wPath);
         }
       } else if (prevWorkers[workerId] !== wHash) {
-        const { id: _wId, ownerId: _wOwner, companyId: _wComp, ...mutableWorker } = workerPayload;
         try {
-          await updateDoc(wRef, {
-            ...mutableWorker,
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            await updateDoc(wRef, {
+              ...mutableWorker,
+              updatedAt: serverTimestamp(),
+            });
+          } catch (err) {
+            if (isNotFoundError(err)) {
+              await setDoc(wRef, {
+                ...workerPayload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              throw err;
+            }
+          }
           nextWorkers[workerId] = wHash;
           writtenCount++;
         } catch (error) {
@@ -611,26 +660,46 @@ export async function syncWorkspaceToCloud(
       const pHash = hashPayload(projectPayload);
       const pRef = doc(db, 'users', safeUid, 'companies', companyId, 'projects', projectId);
       const pPath = `users/${safeUid}/companies/${companyId}/projects/${projectId}`;
+      const { id: _pId, ownerId: _pOwner, companyId: _pComp, ...mutableProject } = projectPayload;
 
       if (!prevProjects[projectId]) {
         try {
-          await setDoc(pRef, {
-            ...projectPayload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          const existingProject = await getDoc(pRef);
+          if (existingProject.exists()) {
+            await updateDoc(pRef, {
+              ...mutableProject,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(pRef, {
+              ...projectPayload,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
           nextProjects[projectId] = pHash;
           writtenCount++;
         } catch (error) {
-          handleFirestoreError(error, OperationType.CREATE, pPath);
+          handleFirestoreError(error, OperationType.WRITE, pPath);
         }
       } else if (prevProjects[projectId] !== pHash) {
-        const { id: _pId, ownerId: _pOwner, companyId: _pComp, ...mutableProject } = projectPayload;
         try {
-          await updateDoc(pRef, {
-            ...mutableProject,
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            await updateDoc(pRef, {
+              ...mutableProject,
+              updatedAt: serverTimestamp(),
+            });
+          } catch (err) {
+            if (isNotFoundError(err)) {
+              await setDoc(pRef, {
+                ...projectPayload,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              throw err;
+            }
+          }
           nextProjects[projectId] = pHash;
           writtenCount++;
         } catch (error) {

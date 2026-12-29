@@ -288,7 +288,6 @@ service cloud.firestore {
 
           allow list: if isVerifiedOwner(userId) &&
             existing().ownerId == request.auth.uid &&
-            existing().companyId == companyId &&
             hasValidParentCompany(userId, companyId);
 
           allow create: if isVerifiedOwner(userId) &&
@@ -337,7 +336,6 @@ service cloud.firestore {
 
           allow list: if isVerifiedOwner(userId) &&
             existing().ownerId == request.auth.uid &&
-            existing().companyId == companyId &&
             hasValidParentCompany(userId, companyId);
 
           allow create: if isVerifiedOwner(userId) &&

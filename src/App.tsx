@@ -124,6 +124,7 @@ export default function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [syncState, setSyncState] = useState<CloudSyncState>('idle');
+  const [syncErrorDetail, setSyncErrorDetail] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   const workspaceRef = useRef<WorkspaceStore | null>(null);
@@ -150,10 +151,26 @@ export default function App() {
   const reportCloudError = useCallback(
     (err: unknown) => {
       setSyncState('error');
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('Quota exceeded')) {
+      const raw = err instanceof Error ? err.message : String(err);
+      let detail = raw;
+      try {
+        const parsed = JSON.parse(raw) as { error?: string; operationType?: string; path?: string };
+        if (parsed?.error) detail = parsed.error;
+      } catch {
+        // raw string error
+      }
+
+      if (detail.includes('Quota exceeded')) {
+        setSyncErrorDetail('Hết hạn mức Cloud hôm nay');
         notify('Đã hết hạn mức Firestore miễn phí trong ngày (tự động cấp lại ngày mai). Dữ liệu vẫn được lưu an toàn trên máy.');
+      } else if (detail.includes('offline') || detail.includes('unavailable') || detail.includes('Failed to fetch')) {
+        setSyncErrorDetail('Mất kết nối mạng Cloud');
+        notify('Không có kết nối tới Firebase Cloud. Dữ liệu vẫn được lưu cục bộ an toàn.');
+      } else if (detail.includes('Missing or insufficient permissions') || detail.includes('permission-denied')) {
+        setSyncErrorDetail('Lỗi quyền ghi/đọc Cloud');
+        notify('Lỗi quyền truy cập Firebase Cloud. Vui lòng thử nhấn "Đồng bộ" lại hoặc đăng nhập lại tài khoản Google.');
       } else {
+        setSyncErrorDetail('Lỗi đồng bộ Cloud');
         notify('Không thể đồng bộ lên Firebase Cloud lúc này. Dữ liệu vẫn được lưu cục bộ an toàn.');
       }
     },
@@ -180,6 +197,7 @@ export default function App() {
         syncedIndexRef.current = null;
         syncedUidRef.current = null;
         setSyncState('idle');
+        setSyncErrorDetail(null);
         setLastSyncedAt(null);
       }
     });
@@ -198,6 +216,7 @@ export default function App() {
     let cancelled = false;
     syncedUidRef.current = authUid;
     setSyncState('loading');
+    setSyncErrorDetail(null);
 
     (async () => {
       try {
@@ -209,6 +228,7 @@ export default function App() {
           setWorkspace(cloud.store);
           void defaultStorageAdapter.saveWorkspace(cloud.store);
           setSyncState('synced');
+          setSyncErrorDetail(null);
           setLastSyncedAt(formatSyncTime());
           notify('Đã tải dữ liệu doanh nghiệp từ Firebase Cloud.');
         } else if (workspaceRef.current) {
@@ -222,6 +242,7 @@ export default function App() {
           if (cancelled) return;
           syncedIndexRef.current = res.index;
           setSyncState('synced');
+          setSyncErrorDetail(null);
           setLastSyncedAt(formatSyncTime());
           notify('Đã sao lưu toàn bộ dữ liệu hiện tại lên Firebase Cloud.');
         }
@@ -245,13 +266,16 @@ export default function App() {
         window.clearTimeout(syncTimerRef.current);
       }
       setSyncState('syncing');
+      setSyncErrorDetail(null);
       const uid = authUser.uid;
       const name = authUser.displayName || authUser.email || '';
       syncTimerRef.current = window.setTimeout(async () => {
         try {
           const res = await syncWorkspaceToCloud(uid, name, nextStore, syncedIndexRef.current);
           syncedIndexRef.current = res.index;
+          syncedUidRef.current = uid;
           setSyncState('synced');
+          setSyncErrorDetail(null);
           setLastSyncedAt(formatSyncTime());
         } catch (err) {
           reportCloudError(err);
@@ -285,8 +309,15 @@ export default function App() {
 
   const handleManualCloudSync = async () => {
     if (!authUser || !workspaceRef.current) return;
+    if (!authUser.emailVerified) {
+      setSyncState('error');
+      setSyncErrorDetail('Email chưa xác minh');
+      notify('Tài khoản Google chưa xác minh email nên không thể đồng bộ Cloud.');
+      return;
+    }
     if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
     setSyncState('syncing');
+    setSyncErrorDetail(null);
     try {
       const res = await syncWorkspaceToCloud(
         authUser.uid,
@@ -295,7 +326,9 @@ export default function App() {
         syncedIndexRef.current
       );
       syncedIndexRef.current = res.index;
+      syncedUidRef.current = authUser.uid;
       setSyncState('synced');
+      setSyncErrorDetail(null);
       setLastSyncedAt(formatSyncTime());
       notify(
         res.writtenCount + res.deletedCount === 0
@@ -806,6 +839,7 @@ export default function App() {
             authReady={authReady}
             syncState={syncState}
             lastSyncedAt={lastSyncedAt}
+            errorDetail={syncErrorDetail}
             onSignIn={handleGoogleSignIn}
             onSignOut={handleGoogleSignOut}
             onSyncNow={handleManualCloudSync}
@@ -889,6 +923,7 @@ export default function App() {
                 authReady={authReady}
                 syncState={syncState}
                 lastSyncedAt={lastSyncedAt}
+                errorDetail={syncErrorDetail}
                 onSignIn={handleGoogleSignIn}
                 onSignOut={handleGoogleSignOut}
                 onSyncNow={handleManualCloudSync}

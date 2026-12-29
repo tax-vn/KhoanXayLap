@@ -9,6 +9,7 @@ interface CloudAuthControlProps {
   authReady: boolean;
   syncState: CloudSyncState;
   lastSyncedAt: string | null;
+  errorDetail?: string | null;
   onSignIn: () => void;
   onSignOut: () => void;
   onSyncNow: () => void;
@@ -19,6 +20,7 @@ export const CloudAuthControl: React.FC<CloudAuthControlProps> = ({
   authReady,
   syncState,
   lastSyncedAt,
+  errorDetail,
   onSignIn,
   onSignOut,
   onSyncNow,
@@ -54,7 +56,7 @@ export const CloudAuthControl: React.FC<CloudAuthControlProps> = ({
       : syncState === 'syncing'
         ? 'Đang đồng bộ Cloud...'
         : syncState === 'error'
-          ? 'Lỗi đồng bộ Cloud'
+          ? errorDetail || 'Lỗi đồng bộ Cloud'
           : lastSyncedAt
             ? `Đã lưu Cloud · ${lastSyncedAt}`
             : 'Đã kết nối Cloud';
@@ -76,7 +78,10 @@ export const CloudAuthControl: React.FC<CloudAuthControlProps> = ({
         )}
         <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-white truncate">{displayLabel}</p>
-          <p className="text-[11px] text-slate-400 truncate flex items-center gap-1">
+          <p
+            className="text-[11px] text-slate-400 truncate flex items-center gap-1"
+            title={statusText}
+          >
             {syncState === 'error' ? (
               <CloudOff className="w-3 h-3 text-amber-400 shrink-0" />
             ) : (
