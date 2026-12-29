@@ -1,0 +1,73 @@
+export interface OcrWorkerCandidate {
+  fullName: string;
+  cccd: string;
+  cccdIssueDate: string;
+  cccdIssuePlace: string;
+  address: string;
+}
+
+export interface SuggestedWorkItem {
+  name: string;
+  unit: string;
+  unitPrice: number;
+}
+
+export async function checkAiStatus(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/ai/status');
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.configured);
+  } catch {
+    return false;
+  }
+}
+
+export async function fileToBase64(file: File): Promise<{ mimeType: string; data: string; fileName: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const commaIdx = result.indexOf(',');
+      const base64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
+      resolve({
+        mimeType: file.type || 'image/jpeg',
+        data: base64,
+        fileName: file.name,
+      });
+    };
+    reader.onerror = () => reject(new Error(`Không thể đọc file ảnh ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function ocrCccdBatch(files: File[]): Promise<OcrWorkerCandidate[]> {
+  const images = await Promise.all(files.map(fileToBase64));
+  const res = await fetch('/api/ai/ocr-cccd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ images }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Lỗi khi quét CCCD qua AI.');
+  }
+  return Array.isArray(data?.workers) ? data.workers : [];
+}
+
+export async function suggestWorkItemsAI(
+  projectName: string,
+  location: string,
+  budget: number
+): Promise<SuggestedWorkItem[]> {
+  const res = await fetch('/api/ai/suggest-work-items', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ projectName, location, budget }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || 'Lỗi khi gợi ý hạng mục qua AI.');
+  }
+  return Array.isArray(data?.items) ? data.items : [];
+}

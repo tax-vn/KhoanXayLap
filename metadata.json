@@ -1,0 +1,6 @@
+{
+  "name": "XAYLAP-KHOAN PRO",
+  "description": "Ứng dụng kế toán thuế xây dựng xử lý quỹ chi phí khoán nhân công tổ đội trọn năm, kiểm soát rủi ro thanh tra thuế/BHXH và xuất trọn bộ hồ sơ Word, Excel công thức động đóng gói ZIP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
