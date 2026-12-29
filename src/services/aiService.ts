@@ -22,18 +22,7 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | n
   }
 }
 
-export async function checkAiStatus(): Promise<boolean> {
-  try {
-    const res = await fetch('/api/ai/status');
-    if (!res.ok) return false;
-    const data = await parseJsonSafe(res);
-    return Boolean(data?.configured);
-  } catch {
-    return false;
-  }
-}
-
-export async function fileToBase64(file: File): Promise<{ mimeType: string; data: string; fileName: string }> {
+function fileToBase64(file: File): Promise<{ mimeType: string; data: string; fileName: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {

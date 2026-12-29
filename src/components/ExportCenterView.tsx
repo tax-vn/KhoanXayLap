@@ -8,21 +8,9 @@ import {
   FolderOpen,
   Loader2,
 } from 'lucide-react';
-import { saveAs } from 'file-saver';
 import { Company, FiscalPlanSnapshot, Worker } from '../types/schema';
-import { exportFullAuditZipBundle, ZipExportProgress } from '../exporters/zipExporter';
-import {
-  generateAcceptanceReportDocx,
-  generateAuditChecklistDocx,
-  generateAuthorizationDocx,
-  generateCommitment08Docx,
-  generateContractLiquidationDocx,
-  generateLaborContractDocx,
-} from '../exporters/wordExporter';
-import {
-  generateAnnualTaxSummaryXlsx,
-  generateBatchAttendanceAndPayrollXlsx,
-} from '../exporters/excelExporter';
+import type { ZipExportProgress } from '../exporters/zipExporter';
+import { downloadBlob } from '../exporters/downloadBlob';
 import { formatVND } from '../exporters/vietnameseMoney';
 
 interface ExportCenterViewProps {
@@ -50,6 +38,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
     setExportingZip(true);
     setLastExportMsg(null);
     try {
+      const { exportFullAuditZipBundle } = await import('../exporters/zipExporter');
       const res = await exportFullAuditZipBundle(company, workers, plan, setProgress);
       setLastExportMsg(`Đã xuất thành công ${res.fileName} (${res.fileCount} chứng từ Word & Excel công thức động).`);
     } finally {
@@ -61,7 +50,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
     setBusyKey(key);
     try {
       const { blob, filename } = await fn();
-      saveAs(blob, filename);
+      downloadBlob(blob, filename);
     } finally {
       setBusyKey(null);
     }
@@ -150,14 +139,17 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
               type="button"
               disabled={busyKey !== null}
               onClick={() =>
-                runSingleDownload('annual-xlsx', async () => ({
-                  blob: await generateAnnualTaxSummaryXlsx(company, workers, plan),
-                  filename: `Tong_Hop_Quyet_Toan_Nam_TNCN_${company.fiscalYear}.xlsx`,
-                }))
+                runSingleDownload('annual-xlsx', async () => {
+                  const { generateAnnualTaxSummaryXlsx } = await import('../exporters/excelExporter');
+                  return {
+                    blob: await generateAnnualTaxSummaryXlsx(company, workers, plan),
+                    filename: `Tong_Hop_Quyet_Toan_Nam_TNCN_${company.fiscalYear}.xlsx`,
+                  };
+                })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md disabled:opacity-50 whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
+              {busyKey === 'annual-xlsx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               Tải Excel
             </button>
           </div>
@@ -178,14 +170,17 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
               type="button"
               disabled={busyKey !== null}
               onClick={() =>
-                runSingleDownload('ck08-docx', async () => ({
-                  blob: await generateCommitment08Docx(company, workers, plan),
-                  filename: `Cam_Ket_08_CK_TNCN_${company.fiscalYear}.docx`,
-                }))
+                runSingleDownload('ck08-docx', async () => {
+                  const { generateCommitment08Docx } = await import('../exporters/wordExporter');
+                  return {
+                    blob: await generateCommitment08Docx(company, workers, plan),
+                    filename: `Cam_Ket_08_CK_TNCN_${company.fiscalYear}.docx`,
+                  };
+                })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md disabled:opacity-50 whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
+              {busyKey === 'ck08-docx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               Tải Word
             </button>
           </div>
@@ -206,14 +201,17 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
               type="button"
               disabled={busyKey !== null}
               onClick={() =>
-                runSingleDownload('checklist-docx', async () => ({
-                  blob: await generateAuditChecklistDocx(company, workers, plan),
-                  filename: `Muc_Luc_Ho_So_Giai_Trinh_Thue_${company.fiscalYear}.docx`,
-                }))
+                runSingleDownload('checklist-docx', async () => {
+                  const { generateAuditChecklistDocx } = await import('../exporters/wordExporter');
+                  return {
+                    blob: await generateAuditChecklistDocx(company, workers, plan),
+                    filename: `Muc_Luc_Ho_So_Giai_Trinh_Thue_${company.fiscalYear}.docx`,
+                  };
+                })
               }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md disabled:opacity-50 whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
+              {busyKey === 'checklist-docx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               Tải Word
             </button>
           </div>
@@ -248,39 +246,51 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={busyKey !== null}
                       onClick={() =>
-                        runSingleDownload(`hd-${proj.id}`, async () => ({
-                          blob: await generateLaborContractDocx(company, proj, leader, projWorkers, plan),
-                          filename: `01_Hop_Dong_Giao_Khoan_${proj.code}.docx`,
-                        }))
+                        runSingleDownload(`hd-${proj.id}`, async () => {
+                          const { generateLaborContractDocx } = await import('../exporters/wordExporter');
+                          return {
+                            blob: await generateLaborContractDocx(company, proj, leader, projWorkers, plan),
+                            filename: `01_Hop_Dong_Giao_Khoan_${proj.code}.docx`,
+                          };
+                        })
                       }
-                      className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded whitespace-nowrap"
+                      className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded disabled:opacity-50 whitespace-nowrap"
                     >
-                      HĐ Giao khoán (.docx)
+                      {busyKey === `hd-${proj.id}` ? 'Đang tạo...' : 'HĐ Giao khoán (.docx)'}
                     </button>
                     <button
                       type="button"
+                      disabled={busyKey !== null}
                       onClick={() =>
-                        runSingleDownload(`guq-${proj.id}`, async () => ({
-                          blob: await generateAuthorizationDocx(company, proj, leader, projWorkers),
-                          filename: `02_Giay_Uy_Quyen_${proj.code}.docx`,
-                        }))
+                        runSingleDownload(`guq-${proj.id}`, async () => {
+                          const { generateAuthorizationDocx } = await import('../exporters/wordExporter');
+                          return {
+                            blob: await generateAuthorizationDocx(company, proj, leader, projWorkers),
+                            filename: `02_Giay_Uy_Quyen_${proj.code}.docx`,
+                          };
+                        })
                       }
-                      className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded whitespace-nowrap"
+                      className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded disabled:opacity-50 whitespace-nowrap"
                     >
-                      Giấy ủy quyền (.docx)
+                      {busyKey === `guq-${proj.id}` ? 'Đang tạo...' : 'Giấy ủy quyền (.docx)'}
                     </button>
                     <button
                       type="button"
+                      disabled={busyKey !== null}
                       onClick={() =>
-                        runSingleDownload(`tl-${proj.id}`, async () => ({
-                          blob: await generateContractLiquidationDocx(company, proj, leader, plan),
-                          filename: `04_Bien_Ban_Thanh_Ly_${proj.code}.docx`,
-                        }))
+                        runSingleDownload(`tl-${proj.id}`, async () => {
+                          const { generateContractLiquidationDocx } = await import('../exporters/wordExporter');
+                          return {
+                            blob: await generateContractLiquidationDocx(company, proj, leader, plan),
+                            filename: `04_Bien_Ban_Thanh_Ly_${proj.code}.docx`,
+                          };
+                        })
                       }
-                      className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded whitespace-nowrap"
+                      className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded disabled:opacity-50 whitespace-nowrap"
                     >
-                      BB Thanh lý (.docx)
+                      {busyKey === `tl-${proj.id}` ? 'Đang tạo...' : 'BB Thanh lý (.docx)'}
                     </button>
                   </div>
                 </div>
@@ -304,28 +314,36 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
+                            disabled={busyKey !== null}
                             onClick={() =>
-                              runSingleDownload(`acc-${b.id}`, async () => ({
-                                blob: await generateAcceptanceReportDocx(company, proj, b, leader),
-                                filename: `03_Bien_Ban_Nghiem_Thu_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.docx`,
-                              }))
+                              runSingleDownload(`acc-${b.id}`, async () => {
+                                const { generateAcceptanceReportDocx } = await import('../exporters/wordExporter');
+                                return {
+                                  blob: await generateAcceptanceReportDocx(company, proj, b, leader),
+                                  filename: `03_Bien_Ban_Nghiem_Thu_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.docx`,
+                                };
+                              })
                             }
-                            className="text-blue-700 hover:underline whitespace-nowrap"
+                            className="text-blue-700 hover:underline disabled:opacity-50 whitespace-nowrap"
                           >
-                            BB Nghiệm thu (.docx)
+                            {busyKey === `acc-${b.id}` ? 'Đang tạo...' : 'BB Nghiệm thu (.docx)'}
                           </button>
                           <span className="text-slate-300">|</span>
                           <button
                             type="button"
+                            disabled={busyKey !== null}
                             onClick={() =>
-                              runSingleDownload(`xl-${b.id}`, async () => ({
-                                blob: await generateBatchAttendanceAndPayrollXlsx(company, proj, b, workers, plan),
-                                filename: `Bang_Cham_Cong_Thanh_Toan_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.xlsx`,
-                              }))
+                              runSingleDownload(`xl-${b.id}`, async () => {
+                                const { generateBatchAttendanceAndPayrollXlsx } = await import('../exporters/excelExporter');
+                                return {
+                                  blob: await generateBatchAttendanceAndPayrollXlsx(company, proj, b, workers, plan),
+                                  filename: `Bang_Cham_Cong_Thanh_Toan_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.xlsx`,
+                                };
+                              })
                             }
-                            className="text-emerald-700 hover:underline whitespace-nowrap"
+                            className="text-emerald-700 hover:underline disabled:opacity-50 whitespace-nowrap"
                           >
-                            Chấm công & Lương (.xlsx)
+                            {busyKey === `xl-${b.id}` ? 'Đang tạo...' : 'Chấm công & Lương (.xlsx)'}
                           </button>
                         </div>
                       </div>

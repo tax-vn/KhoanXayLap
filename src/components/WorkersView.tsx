@@ -11,15 +11,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { saveAs } from 'file-saver';
 import { Company, FiscalPlanSnapshot, Worker, WorkerRole } from '../types/schema';
 import { computeWorkerAnnualSummaries, makeId } from '../engine/deterministicEngine';
-import { generateWorkerRosterXlsx } from '../exporters/excelExporter';
-import {
-  generateWorkerImportTemplateXlsx,
-  ParsedWorkersResult,
-  parseWorkersExcel,
-} from '../exporters/excelImporter';
+import type { ParsedWorkersResult } from '../exporters/excelImporter';
+import { downloadBlob } from '../exporters/downloadBlob';
 import { ocrCccdBatch, OcrWorkerCandidate } from '../services/aiService';
 import { formatVND } from '../exporters/vietnameseMoney';
 
@@ -63,9 +58,10 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [ocrCandidates, setOcrCandidates] = useState<OcrWorkerCandidate[] | null>(null);
 
-  // Excel .xlsx template import state
+  // Excel .xlsx template import & export state
   const [showExcelImportModal, setShowExcelImportModal] = useState(false);
   const [excelParsing, setExcelParsing] = useState(false);
+  const [excelExporting, setExcelExporting] = useState(false);
   const [excelError, setExcelError] = useState<string | null>(null);
   const [excelParsed, setExcelParsed] = useState<ParsedWorkersResult | null>(null);
   const [mergeDuplicates, setMergeDuplicates] = useState(true);
@@ -224,13 +220,25 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
   };
 
   const handleExportRosterExcel = async () => {
-    const blob = await generateWorkerRosterXlsx(company, workers);
-    saveAs(blob, `Danh_Sach_Nhan_Su_${company.mst}_${company.fiscalYear}.xlsx`);
+    setExcelExporting(true);
+    try {
+      const { generateWorkerRosterXlsx } = await import('../exporters/excelExporter');
+      const blob = await generateWorkerRosterXlsx(company, workers);
+      downloadBlob(blob, `Danh_Sach_Nhan_Su_${company.mst}_${company.fiscalYear}.xlsx`);
+    } finally {
+      setExcelExporting(false);
+    }
   };
 
   const handleDownloadWorkerTemplate = async () => {
-    const blob = await generateWorkerImportTemplateXlsx();
-    saveAs(blob, `Mau_Nhap_Cong_Nhan_XAYLAP_KHOAN.xlsx`);
+    setExcelExporting(true);
+    try {
+      const { generateWorkerImportTemplateXlsx } = await import('../exporters/excelImporter');
+      const blob = await generateWorkerImportTemplateXlsx();
+      downloadBlob(blob, `Mau_Nhap_Cong_Nhan_XAYLAP_KHOAN.xlsx`);
+    } finally {
+      setExcelExporting(false);
+    }
   };
 
   const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -240,6 +248,7 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
     setExcelError(null);
     setExcelParsing(true);
     try {
+      const { parseWorkersExcel } = await import('../exporters/excelImporter');
       const parsed = await parseWorkersExcel(file, company.id, workers.length);
       setExcelParsed(parsed);
     } catch (err: unknown) {
@@ -337,10 +346,11 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
 
           <button
             type="button"
+            disabled={excelExporting}
             onClick={handleExportRosterExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
+            {excelExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
             Xuất Excel
           </button>
 

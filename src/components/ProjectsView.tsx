@@ -10,7 +10,6 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { saveAs } from 'file-saver';
 import {
   Company,
   ConstructionProject,
@@ -19,13 +18,8 @@ import {
 } from '../types/schema';
 import { WORK_ITEM_CATEGORY_LABELS, WORK_ITEM_LIBRARY } from '../data/workItemLibrary';
 import { allocateWorkItemsToBudget, makeId } from '../engine/deterministicEngine';
-import {
-  generateProjectImportTemplateXlsx,
-  generateWorkItemsImportTemplateXlsx,
-  ParsedProjectsResult,
-  parseProjectsExcel,
-  parseWorkItemsExcel,
-} from '../exporters/excelImporter';
+import type { ParsedProjectsResult } from '../exporters/excelImporter';
+import { downloadBlob } from '../exporters/downloadBlob';
 import { suggestWorkItemsAI } from '../services/aiService';
 import { formatDateVN, formatVND } from '../exporters/vietnameseMoney';
 
@@ -168,8 +162,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     : [];
 
   const handleDownloadProjectTemplate = async () => {
+    const { generateProjectImportTemplateXlsx } = await import('../exporters/excelImporter');
     const blob = await generateProjectImportTemplateXlsx(company.fiscalYear);
-    saveAs(blob, `Mau_Nhap_Cong_Trinh_Hang_Muc_${company.fiscalYear}.xlsx`);
+    downloadBlob(blob, `Mau_Nhap_Cong_Trinh_Hang_Muc_${company.fiscalYear}.xlsx`);
   };
 
   const handleProjectExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -179,6 +174,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     setExcelError(null);
     setExcelParsing(true);
     try {
+      const { parseProjectsExcel } = await import('../exporters/excelImporter');
       const parsed = await parseProjectsExcel(
         file,
         company.id,
@@ -205,8 +201,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   const handleDownloadWorkItemsTemplate = async () => {
     if (!catalogProject) return;
+    const { generateWorkItemsImportTemplateXlsx } = await import('../exporters/excelImporter');
     const blob = await generateWorkItemsImportTemplateXlsx(catalogProject.code);
-    saveAs(blob, `Mau_Nhap_Hang_Muc_${catalogProject.code}.xlsx`);
+    downloadBlob(blob, `Mau_Nhap_Hang_Muc_${catalogProject.code}.xlsx`);
   };
 
   const handleWorkItemsExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -215,6 +212,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     if (!file) return;
     setAiError(null);
     try {
+      const { parseWorkItemsExcel } = await import('../exporters/excelImporter');
       const items = await parseWorkItemsExcel(file);
       setSelectedTemplates(items);
     } catch (err: unknown) {

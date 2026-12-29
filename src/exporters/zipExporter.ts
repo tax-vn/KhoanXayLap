@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
+import { downloadBlob } from './downloadBlob';
 import { Company, FiscalPlanSnapshot, Worker } from '../types/schema';
 import {
   generateAcceptanceReportDocx,
@@ -132,7 +132,7 @@ export async function exportFullAuditZipBundle(
 
   const zipBlob = await zip.generateAsync({ type: 'blob' });
   const fileName = `${rootName}.zip`;
-  saveAs(zipBlob, fileName);
+  downloadBlob(zipBlob, fileName);
 
   onProgress?.({
     percent: 100,

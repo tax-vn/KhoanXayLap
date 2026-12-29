@@ -1,16 +1,23 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Download,
   Plus,
   RotateCcw,
+  Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { saveAs } from 'file-saver';
 import { Company, WorkspaceStore } from '../types/schema';
 import { makeId } from '../engine/deterministicEngine';
-import { parseWorkspaceBackup, serializeWorkspaceBackup } from '../storage/storageAdapter';
+import {
+  CleanupReport,
+  getWorkspaceStorageBytes,
+  parseWorkspaceBackup,
+  serializeWorkspaceBackup,
+} from '../storage/storageAdapter';
+import { downloadBlob } from '../exporters/downloadBlob';
 
 interface CompanySettingsModalProps {
   workspace: WorkspaceStore;
@@ -18,6 +25,8 @@ interface CompanySettingsModalProps {
   onClose: () => void;
   onUpdateCompany: (company: Company) => void;
   onCreateCompany: (company: Company) => void;
+  onDeleteCompany: (companyId: string) => void;
+  onSanitizeWorkspace: () => CleanupReport;
   onRestoreWorkspace: (store: WorkspaceStore) => void;
   onResetDemo: () => void;
 }
@@ -28,6 +37,8 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
   onClose,
   onUpdateCompany,
   onCreateCompany,
+  onDeleteCompany,
+  onSanitizeWorkspace,
   onRestoreWorkspace,
   onResetDemo,
 }) => {
@@ -35,7 +46,31 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
   const [form, setForm] = useState<Company>({ ...activeCompany });
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  const storageStats = useMemo(() => {
+    const totalWorkers = Object.values(workspace.workersByCompany).reduce(
+      (sum, list) => sum + (list?.length || 0),
+      0
+    );
+    const totalProjects = Object.values(workspace.plansByCompany).reduce(
+      (sum, p) => sum + (p?.projects.length || 0),
+      0
+    );
+    const totalBatches = Object.values(workspace.plansByCompany).reduce(
+      (sum, p) => sum + (p?.projects.reduce((bs, pr) => bs + pr.batches.length, 0) || 0),
+      0
+    );
+    const kb = (getWorkspaceStorageBytes() / 1024).toFixed(1);
+    return {
+      companies: workspace.companies.length,
+      workers: totalWorkers,
+      projects: totalProjects,
+      batches: totalBatches,
+      kb,
+    };
+  }, [workspace]);
 
   const switchToCreate = () => {
     setMode('create');
@@ -73,8 +108,22 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
     const content = serializeWorkspaceBackup(workspace);
     const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
     const stamp = new Date().toISOString().slice(0, 10);
-    saveAs(blob, `XAYLAP_KHOAN_Backup_${activeCompany.mst}_${stamp}.json`);
+    downloadBlob(blob, `XAYLAP_KHOAN_Backup_${activeCompany.mst}_${stamp}.json`);
     setStatusMsg('Đã xuất file sao lưu toàn bộ dữ liệu đa công ty (.json).');
+    setErrorMsg(null);
+  };
+
+  const handleSanitizeClick = () => {
+    const report = onSanitizeWorkspace();
+    const totalFixed =
+      report.removedOrphanRecords + report.deduplicatedDates + report.rebalancedBatches;
+    if (totalFixed === 0) {
+      setStatusMsg('Sổ dữ liệu đang sạch 100%, không phát hiện bản ghi mồ côi hay ngày chấm công trùng lặp.');
+    } else {
+      setStatusMsg(
+        `Đã dọn dẹp: xóa ${report.removedOrphanRecords} bản ghi thừa, lọc ${report.deduplicatedDates} ngày chấm công trùng và cân đối lại ${report.rebalancedBatches} đợt.`
+      );
+    }
     setErrorMsg(null);
   };
 
@@ -243,22 +292,39 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
             </div>
           </form>
 
-          {/* Backup & Restore Section */}
-          <div className="pt-5 border-t border-slate-200 space-y-3">
-            <div>
-              <h4 className="text-xs font-semibold text-slate-900">Lưu trữ cục bộ (LocalStorage) & Sao lưu JSON</h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Dữ liệu được tự động lưu ngay trên trình duyệt theo từng Mã số thuế. Xuất file .json để chuyển máy hoặc lưu trữ dài hạn.
-              </p>
+          {/* System Data Hygiene, Backup & Restore Section */}
+          <div className="pt-5 border-t border-slate-200 space-y-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-slate-900">
+                  Quản trị & Dọn dẹp Dữ liệu hệ thống (LocalStorage)
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Tự động lưu theo Mã số thuế trên trình duyệt. Xuất file .json để chuyển máy hoặc lưu trữ dài hạn.
+                </p>
+              </div>
+              <span className="text-xs font-mono tabular-nums text-slate-600">
+                Dung lượng: <strong className="text-slate-900">{storageStats.kb} KB</strong> · {storageStats.companies} DN · {storageStats.workers} CN · {storageStats.projects} CT ({storageStats.batches} đợt)
+              </span>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={handleSanitizeClick}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-md whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Dọn rác dữ liệu & Chuẩn hóa sổ
+              </button>
+
+              <button
+                type="button"
                 onClick={handleBackupJson}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
-                Sao lưu toàn bộ (.json)
+                Sao lưu (.json)
               </button>
 
               <input
@@ -271,10 +337,10 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => restoreInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Khôi phục từ file (.json)
+                Khôi phục (.json)
               </button>
 
               <button
@@ -283,12 +349,51 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
                   onResetDemo();
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:text-red-700 hover:border-red-200 rounded-md ml-auto"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:text-red-700 hover:border-red-200 rounded-md whitespace-nowrap"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Khôi phục dữ liệu mẫu
               </button>
             </div>
+
+            {workspace.companies.length > 1 && mode === 'edit' && (
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500">
+                  Xóa hoàn toàn hồ sơ doanh nghiệp <strong className="font-mono text-slate-700">{activeCompany.mst}</strong> khỏi bộ nhớ trình duyệt:
+                </span>
+                {!confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Xóa doanh nghiệp này
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="px-2.5 py-1.5 font-medium text-slate-600 bg-white border border-slate-300 rounded whitespace-nowrap"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteCompany(activeCompany.id);
+                        onClose();
+                      }}
+                      className="px-2.5 py-1.5 font-semibold text-white bg-red-600 hover:bg-red-700 rounded whitespace-nowrap"
+                    >
+                      Xác nhận xóa MST {activeCompany.mst}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {statusMsg && <div className="text-xs text-emerald-700 font-medium">{statusMsg}</div>}
             {errorMsg && <div className="text-xs text-red-600 font-medium">{errorMsg}</div>}
           </div>

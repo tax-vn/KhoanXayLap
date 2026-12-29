@@ -31,7 +31,11 @@ import {
   runDeterministicDistribution,
 } from './engine/deterministicEngine';
 import { createInitialDemoWorkspace } from './data/demoData';
-import { defaultStorageAdapter } from './storage/storageAdapter';
+import {
+  CleanupReport,
+  defaultStorageAdapter,
+  sanitizeWorkspaceData,
+} from './storage/storageAdapter';
 import { OverviewView } from './components/OverviewView';
 import { WorkersView } from './components/WorkersView';
 import { ProjectsView } from './components/ProjectsView';
@@ -400,8 +404,45 @@ export default function App() {
   };
 
   const handleRestoreWorkspace = (restored: WorkspaceStore) => {
-    commitWorkspace(restored);
-    notify('Đã khôi phục toàn bộ dữ liệu từ file sao lưu JSON.');
+    const { cleanedStore } = sanitizeWorkspaceData(restored);
+    commitWorkspace(cleanedStore);
+    notify('Đã khôi phục và chuẩn hóa toàn bộ dữ liệu từ file sao lưu JSON.');
+  };
+
+  const handleSanitizeWorkspace = (): CleanupReport => {
+    const report = sanitizeWorkspaceData(workspace);
+    commitWorkspace(report.cleanedStore);
+    const totalFixed =
+      report.removedOrphanRecords + report.deduplicatedDates + report.rebalancedBatches;
+    notify(
+      totalFixed === 0
+        ? 'Sổ dữ liệu đang sạch 100%, không có bản ghi rác.'
+        : `Đã dọn ${report.removedOrphanRecords} bản ghi thừa, ${report.deduplicatedDates} ngày trùng và cân đối ${report.rebalancedBatches} đợt.`
+    );
+    return report;
+  };
+
+  const handleDeleteCompany = (companyId: string) => {
+    if (workspace.companies.length <= 1) return;
+    const removed = workspace.companies.find((c) => c.id === companyId);
+    const remainingCompanies = workspace.companies.filter((c) => c.id !== companyId);
+    const nextWorkersByCompany = { ...workspace.workersByCompany };
+    const nextPlansByCompany = { ...workspace.plansByCompany };
+    delete nextWorkersByCompany[companyId];
+    delete nextPlansByCompany[companyId];
+    commitWorkspace({
+      ...workspace,
+      activeCompanyId:
+        workspace.activeCompanyId === companyId
+          ? remainingCompanies[0].id
+          : workspace.activeCompanyId,
+      companies: remainingCompanies,
+      workersByCompany: nextWorkersByCompany,
+      plansByCompany: nextPlansByCompany,
+      updatedAt: new Date().toISOString(),
+    });
+    setActiveTab('overview');
+    notify(`Đã xóa hồ sơ doanh nghiệp MST ${removed?.mst || ''}.`);
   };
 
   const handleResetDemo = () => {
@@ -682,6 +723,8 @@ export default function App() {
           onClose={() => setShowSettings(false)}
           onUpdateCompany={handleUpdateCompany}
           onCreateCompany={handleCreateCompany}
+          onDeleteCompany={handleDeleteCompany}
+          onSanitizeWorkspace={handleSanitizeWorkspace}
           onRestoreWorkspace={handleRestoreWorkspace}
           onResetDemo={handleResetDemo}
         />
