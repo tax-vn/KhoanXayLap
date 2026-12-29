@@ -9,11 +9,18 @@ import {
   FolderOpen,
   Loader2,
 } from 'lucide-react';
-import { AccountingStandard, Company, FiscalPlanSnapshot, Worker } from '../types/schema';
+import {
+  AccountingStandard,
+  Company,
+  ExpenseAccount,
+  FiscalPlanSnapshot,
+  Worker,
+} from '../types/schema';
 import type { ZipExportProgress } from '../exporters/zipExporter';
 import {
   buildMisaJournalEntries,
   getDefaultMisaOptions,
+  MISA_EXPENSE_ACCOUNT_META,
   MISA_PAYABLE_ACCOUNT_META,
   MisaDetailMode,
   MisaExportOptions,
@@ -21,12 +28,19 @@ import {
 } from '../engine/misaJournalEngine';
 import { downloadBlob } from '../exporters/downloadBlob';
 import { formatVND } from '../exporters/vietnameseMoney';
+import {
+  getIndustryLabels,
+  resolveAllocationStyle,
+  resolveExpenseAccount,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 interface ExportCenterViewProps {
   company: Company;
   workers: Worker[];
   plan: FiscalPlanSnapshot;
   onChangeAccountingStandard?: (standard: AccountingStandard) => void;
+  onChangeExpenseAccount?: (expenseAccount: ExpenseAccount) => void;
   onOpenGuide?: () => void;
 }
 
@@ -35,6 +49,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
   workers,
   plan,
   onChangeAccountingStandard,
+  onChangeExpenseAccount,
   onOpenGuide,
 }) => {
   const [exportingZip, setExportingZip] = useState(false);
@@ -42,27 +57,39 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [lastExportMsg, setLastExportMsg] = useState<string | null>(null);
 
+  const industryMode = resolveIndustryMode(company);
+  const allocationStyle = resolveAllocationStyle(company);
+  const labels = getIndustryLabels(industryMode, allocationStyle);
+  const isInstallFrameworkMode =
+    industryMode === 'LAP_DAT' && allocationStyle === 'DON_HANG_NGAN_NGAY';
+
   const [misaOptions, setMisaOptions] = useState<MisaExportOptions>(() =>
-    getDefaultMisaOptions(company.accountingStandard || 'TT133')
+    getDefaultMisaOptions(
+      company.accountingStandard || 'TT133',
+      resolveExpenseAccount(company)
+    )
   );
   const [previewSheet, setPreviewSheet] = useState<'NVK' | 'PAY'>('NVK');
 
   useEffect(() => {
     const std = company.accountingStandard || 'TT133';
+    const expAcc = resolveExpenseAccount(company);
     setMisaOptions((prev) =>
-      prev.standard === std
+      prev.standard === std && prev.expenseAccount === expAcc
         ? prev
         : {
             ...prev,
             standard: std,
-            payableAccount: std === 'TT133' ? '334' : '3348',
+            expenseAccount: expAcc,
+            payableAccount: prev.standard === std ? prev.payableAccount : std === 'TT133' ? '334' : '3348',
           }
     );
-  }, [company.id, company.accountingStandard]);
+  }, [company.id, company.accountingStandard, company.expenseAccount]);
 
   const workerMap = new Map(workers.map((w) => [w.id, w]));
   const totalBatches = plan.projects.reduce((s, p) => s + p.batches.length, 0);
-  const estimatedFileCount = 5 + plan.projects.length * 3 + totalBatches * 2;
+  const estimatedFileCount =
+    (isInstallFrameworkMode ? 6 : 5) + plan.projects.length * 3 + totalBatches * 2;
   const errorCount = plan.risks.filter((r) => r.severity === 'ERROR').length;
 
   const misaSummary = useMemo(
@@ -77,6 +104,14 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
       payableAccount: standard === 'TT133' ? '334' : '3348',
     }));
     onChangeAccountingStandard?.(standard);
+  };
+
+  const handleSelectExpenseAccount = (expenseAccount: ExpenseAccount) => {
+    setMisaOptions((prev) => ({
+      ...prev,
+      expenseAccount,
+    }));
+    onChangeExpenseAccount?.(expenseAccount);
   };
 
   const handleExportZip = async () => {
@@ -204,7 +239,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
         </div>
 
         {/* Accounting Configuration Controls */}
-        <div className="px-6 py-4 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+        <div className="px-6 py-4 bg-slate-50/70 border-b border-slate-200 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
           <div>
             <label className="block font-medium text-slate-700 mb-1.5">Chế độ kế toán áp dụng</label>
             <div className="inline-flex w-full p-0.5 bg-slate-200/80 rounded-md">
@@ -217,7 +252,7 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                TT 133 (TK 154)
+                TT 133
               </button>
               <button
                 type="button"
@@ -228,7 +263,37 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                TT 99 (TK 622→154)
+                TT 99
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-medium text-slate-700 mb-1.5">
+              TK Chi phí đầu ra (154 / 641)
+            </label>
+            <div className="inline-flex w-full p-0.5 bg-slate-200/80 rounded-md">
+              <button
+                type="button"
+                onClick={() => handleSelectExpenseAccount('154')}
+                className={`flex-1 py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap ${
+                  misaOptions.expenseAccount === '154'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                TK 154
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectExpenseAccount('641')}
+                className={`flex-1 py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap ${
+                  misaOptions.expenseAccount === '641'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                TK 641
               </button>
             </div>
           </div>
@@ -283,11 +348,17 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
             />
           </div>
 
-          <div className="md:col-span-2 lg:col-span-4 pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70">
-            <span className="text-xs text-slate-600">
-              <strong className="font-mono text-slate-900">TK {misaOptions.payableAccount}:</strong>{' '}
-              {MISA_PAYABLE_ACCOUNT_META[misaOptions.payableAccount].note}
-            </span>
+          <div className="md:col-span-2 lg:col-span-5 pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70">
+            <div className="space-y-0.5 text-xs text-slate-600">
+              <div>
+                <strong className="font-mono text-slate-900">TK {misaOptions.expenseAccount}:</strong>{' '}
+                {MISA_EXPENSE_ACCOUNT_META[misaOptions.expenseAccount].note}
+              </div>
+              <div>
+                <strong className="font-mono text-slate-900">TK {misaOptions.payableAccount}:</strong>{' '}
+                {MISA_PAYABLE_ACCOUNT_META[misaOptions.payableAccount].note}
+              </div>
+            </div>
             {onOpenGuide && (
               <button
                 type="button"
@@ -299,8 +370,8 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
             )}
           </div>
 
-          {misaOptions.standard === 'TT99' && (
-            <div className="md:col-span-2 lg:col-span-4">
+          {misaOptions.standard === 'TT99' && misaOptions.expenseAccount === '154' && (
+            <div className="md:col-span-2 lg:col-span-5">
               <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
@@ -506,6 +577,44 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
             </button>
           </div>
 
+          {isInstallFrameworkMode && (
+            <div className="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70 bg-blue-50/40">
+              <div className="flex items-center gap-3">
+                <FileText className="w-5 h-5 text-blue-700 shrink-0" />
+                <div>
+                  <div className="font-medium text-slate-900">
+                    Hợp đồng Nguyên tắc Giao khoán Lắp đặt Năm {company.fiscalYear} (.docx)
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Ký 01 bộ hợp đồng khung cho cả năm kèm đơn giá · Từng đơn hàng ngắn ngày dùng Phụ lục / Phiếu giao việc lắp đặt
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() =>
+                  runSingleDownload('framework-docx', async () => {
+                    const { generateMasterFrameworkContractDocx } = await import('../exporters/wordExporter');
+                    return {
+                      blob: await generateMasterFrameworkContractDocx(
+                        company,
+                        plan.projects,
+                        workers,
+                        plan
+                      ),
+                      filename: `01_Hop_Dong_Nguyen_Tac_Lap_Dat_${company.fiscalYear}.docx`,
+                    };
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-300 hover:bg-blue-50 rounded-md disabled:opacity-50 whitespace-nowrap"
+              >
+                {busyKey === 'framework-docx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                Tải HĐ Nguyên tắc
+              </button>
+            </div>
+          )}
+
           <div className="px-6 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/70">
             <div className="flex items-center gap-3">
               <FileText className="w-5 h-5 text-blue-700 shrink-0" />
@@ -542,9 +651,15 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
       {/* Per-Project & Per-Batch Directory */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200">
-          <h3 className="text-base font-semibold text-slate-900">Cây Thư mục Hồ sơ theo từng Công trình</h3>
+          <h3 className="text-base font-semibold text-slate-900">
+            Cây Thư mục Hồ sơ theo từng {labels.entitySingular}
+          </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Hợp đồng giao khoán · Giấy ủy quyền tổ đội · Biên bản nghiệm thu từng đợt · Bảng chấm công & thanh toán · Thanh lý hợp đồng
+            {isInstallFrameworkMode
+              ? 'Phiếu giao việc / Phụ lục lắp đặt · Giấy ủy quyền tổ kỹ thuật · BB Nghiệm thu lắp đặt, chạy thử & bàn giao · Bảng chấm công & thanh toán · Thanh lý'
+              : labels.isInstallation
+                ? 'HĐ Giao khoán lắp đặt · Giấy ủy quyền tổ kỹ thuật · BB Nghiệm thu lắp đặt, chạy thử & bàn giao · Bảng chấm công & thanh toán · Thanh lý'
+                : 'Hợp đồng giao khoán · Giấy ủy quyền tổ đội · Biên bản nghiệm thu từng đợt · Bảng chấm công & thanh toán · Thanh lý hợp đồng'}
           </p>
         </div>
 
@@ -570,16 +685,45 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                       disabled={busyKey !== null}
                       onClick={() =>
                         runSingleDownload(`hd-${proj.id}`, async () => {
-                          const { generateLaborContractDocx } = await import('../exporters/wordExporter');
+                          if (isInstallFrameworkMode) {
+                            const { generateInstallationTaskOrderDocx } = await import(
+                              '../exporters/wordExporter'
+                            );
+                            return {
+                              blob: await generateInstallationTaskOrderDocx(
+                                company,
+                                proj,
+                                leader,
+                                projWorkers,
+                                plan
+                              ),
+                              filename: `01_Phieu_Giao_Viec_Lap_Dat_${proj.code}.docx`,
+                            };
+                          }
+                          const { generateLaborContractDocx } = await import(
+                            '../exporters/wordExporter'
+                          );
                           return {
-                            blob: await generateLaborContractDocx(company, proj, leader, projWorkers, plan),
+                            blob: await generateLaborContractDocx(
+                              company,
+                              proj,
+                              leader,
+                              projWorkers,
+                              plan
+                            ),
                             filename: `01_Hop_Dong_Giao_Khoan_${proj.code}.docx`,
                           };
                         })
                       }
                       className="px-2.5 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50 border border-slate-200 rounded disabled:opacity-50 whitespace-nowrap"
                     >
-                      {busyKey === `hd-${proj.id}` ? 'Đang tạo...' : 'HĐ Giao khoán (.docx)'}
+                      {busyKey === `hd-${proj.id}`
+                        ? 'Đang tạo...'
+                        : isInstallFrameworkMode
+                          ? 'Phiếu giao việc / Phụ lục (.docx)'
+                          : labels.isInstallation
+                            ? 'HĐ Giao khoán lắp đặt (.docx)'
+                            : 'HĐ Giao khoán (.docx)'}
                     </button>
                     <button
                       type="button"
@@ -630,7 +774,10 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                           <span className="mx-2 text-slate-300">·</span>
                           <span className="font-mono tabular-nums">{formatVND(b.budgetAmount)} đ</span>
                           <span className="mx-2 text-slate-300">·</span>
-                          <span>{b.workerAllocations.length} công nhân</span>
+                          <span>
+                            {b.workerAllocations.length}{' '}
+                            {labels.isInstallation ? 'kỹ thuật viên' : 'công nhân'}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -641,13 +788,19 @@ export const ExportCenterView: React.FC<ExportCenterViewProps> = ({
                                 const { generateAcceptanceReportDocx } = await import('../exporters/wordExporter');
                                 return {
                                   blob: await generateAcceptanceReportDocx(company, proj, b, leader),
-                                  filename: `03_Bien_Ban_Nghiem_Thu_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.docx`,
+                                  filename: labels.isInstallation
+                                    ? `03_BB_Nghiem_Thu_Lap_Dat_Chay_Thu_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.docx`
+                                    : `03_Bien_Ban_Nghiem_Thu_${proj.code}_Dot${String(b.batchNumber).padStart(2, '0')}.docx`,
                                 };
                               })
                             }
                             className="text-blue-700 hover:underline disabled:opacity-50 whitespace-nowrap"
                           >
-                            {busyKey === `acc-${b.id}` ? 'Đang tạo...' : 'BB Nghiệm thu (.docx)'}
+                            {busyKey === `acc-${b.id}`
+                              ? 'Đang tạo...'
+                              : labels.isInstallation
+                                ? 'BB Nghiệm thu lắp đặt & chạy thử (.docx)'
+                                : 'BB Nghiệm thu (.docx)'}
                           </button>
                           <span className="text-slate-300">|</span>
                           <button

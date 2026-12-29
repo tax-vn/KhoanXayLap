@@ -80,13 +80,15 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'ownerId', 'mst', 'name', 'address', 'representative', 'repTitle',
           'bankAccount', 'bankName', 'fiscalYear', 'pitDeductionAnnual',
-          'accountingStandard', 'planId', 'targetAnnualBudget', 'defaultTaxMethod',
+          'accountingStandard', 'industryMode', 'allocationStyle', 'expenseAccount',
+          'planId', 'targetAnnualBudget', 'defaultTaxMethod',
           'paymentMethod', 'isLocked', 'lockedAt', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'id', 'ownerId', 'mst', 'name', 'address', 'representative', 'repTitle',
           'bankAccount', 'bankName', 'fiscalYear', 'pitDeductionAnnual',
-          'accountingStandard', 'planId', 'targetAnnualBudget', 'defaultTaxMethod',
+          'accountingStandard', 'industryMode', 'allocationStyle', 'expenseAccount',
+          'planId', 'targetAnnualBudget', 'defaultTaxMethod',
           'paymentMethod', 'isLocked', 'lockedAt', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -104,6 +106,9 @@ service cloud.firestore {
         data.fiscalYear is int && data.fiscalYear >= 2020 && data.fiscalYear <= 2099 &&
         data.pitDeductionAnnual is number && data.pitDeductionAnnual >= 0 && data.pitDeductionAnnual <= 10000000000 &&
         data.accountingStandard in ['TT133', 'TT99'] &&
+        data.industryMode in ['XAY_DUNG', 'LAP_DAT'] &&
+        data.allocationStyle in ['CONG_TRINH_DAI_NGAY', 'DON_HANG_NGAN_NGAY'] &&
+        data.expenseAccount in ['154', '641'] &&
         isValidId(data.planId) &&
         data.targetAnnualBudget is number && data.targetAnnualBudget >= 0 && data.targetAnnualBudget <= 1000000000000 &&
         data.defaultTaxMethod in ['KHAU_TRU_10', 'CAM_KET_08'] &&
@@ -271,10 +276,11 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            // Action 1: Toggle Fiscal Year Lock State
+            // Action 1: Toggle Fiscal Year Lock State (with legacy industry defaults backfill)
             (
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'isLocked', 'lockedAt', 'updatedAt'
+                'isLocked', 'lockedAt', 'industryMode', 'allocationStyle',
+                'expenseAccount', 'updatedAt'
               ])
             ) ||
             // Action 2: Update Company Profile or Unlocked Fiscal Plan
@@ -283,16 +289,18 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'mst', 'name', 'address', 'representative', 'repTitle',
                 'bankAccount', 'bankName', 'fiscalYear', 'pitDeductionAnnual',
-                'accountingStandard', 'planId', 'targetAnnualBudget',
+                'accountingStandard', 'industryMode', 'allocationStyle', 'expenseAccount',
+                'planId', 'targetAnnualBudget',
                 'defaultTaxMethod', 'paymentMethod', 'isLocked', 'lockedAt', 'updatedAt'
               ])
             ) ||
-            // Action 3: Update Company Display Profile / Accounting Standard while Locked
+            // Action 3: Update Company Display Profile / Accounting Standard / Industry Config while Locked
             (
               existing().isLocked == true &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'mst', 'name', 'address', 'representative', 'repTitle',
-                'bankAccount', 'bankName', 'accountingStandard', 'updatedAt'
+                'bankAccount', 'bankName', 'accountingStandard',
+                'industryMode', 'allocationStyle', 'expenseAccount', 'updatedAt'
               ])
             )
           ) &&

@@ -21,6 +21,7 @@ export type {
 export {
   buildMisaJournalEntries,
   getDefaultMisaOptions,
+  MISA_EXPENSE_ACCOUNT_META,
   MISA_PAYABLE_ACCOUNT_META,
 } from '../engine/misaJournalEngine';
 
@@ -401,19 +402,12 @@ export async function generateMisaAccountingXlsx(
   const payableMeta = MISA_PAYABLE_ACCOUNT_META[options.payableAccount];
 
   const accountRows: Array<{ acc: string; name: string; note: string }> =
-    options.standard === 'TT99'
+    summary.costDebitAccount === '641'
       ? [
           {
-            acc: '622',
-            name: 'Chi phí nhân công trực tiếp',
-            note: options.includeClosingEntryTT99
-              ? 'Phải bằng 0 sau khi kết chuyển sang TK 154'
-              : 'Chưa kết chuyển (kết chuyển cuối kỳ trên MISA)',
-          },
-          {
-            acc: '154',
-            name: 'Chi phí sản xuất, kinh doanh dở dang',
-            note: 'Tập hợp giá thành nhân công theo từng Mã công trình',
+            acc: '641',
+            name: 'Chi phí bán hàng (Nhân công lắp đặt kèm bán thiết bị/hàng hóa)',
+            note: 'Ghi nhận trực tiếp vào Chi phí bán hàng theo từng đơn hàng/công trình lắp đặt',
           },
           {
             acc: options.payableAccount,
@@ -431,28 +425,58 @@ export async function generateMisaAccountingXlsx(
             note: 'Khớp Tổng thực lĩnh đã thanh toán trên bảng lương khoán',
           },
         ]
-      : [
-          {
-            acc: '154',
-            name: 'Chi phí sản xuất, kinh doanh dở dang (TT 133)',
-            note: 'Tập hợp thẳng CP nhân công theo Mã công trình & KMCP NCTT',
-          },
-          {
-            acc: options.payableAccount,
-            name: payableMeta.name,
-            note: payableMeta.note,
-          },
-          {
-            acc: '3335',
-            name: 'Thuế thu nhập cá nhân phải nộp',
-            note: 'Khớp Tổng thuế TNCN 10% trên Phụ lục 05-2/BK-QTT-TNCN',
-          },
-          {
-            acc: summary.cashAccount,
-            name: summary.cashAccount === '1111' ? 'Tiền mặt (VND)' : 'Tiền gửi ngân hàng (VND)',
-            note: 'Khớp Tổng thực lĩnh đã thanh toán trên bảng lương khoán',
-          },
-        ];
+      : options.standard === 'TT99'
+        ? [
+            {
+              acc: '622',
+              name: 'Chi phí nhân công trực tiếp',
+              note: options.includeClosingEntryTT99
+                ? 'Phải bằng 0 sau khi kết chuyển sang TK 154'
+                : 'Chưa kết chuyển (kết chuyển cuối kỳ trên MISA)',
+            },
+            {
+              acc: '154',
+              name: 'Chi phí sản xuất, kinh doanh dở dang',
+              note: 'Tập hợp giá thành nhân công theo từng Mã công trình / đơn hàng',
+            },
+            {
+              acc: options.payableAccount,
+              name: payableMeta.name,
+              note: payableMeta.note,
+            },
+            {
+              acc: '3335',
+              name: 'Thuế thu nhập cá nhân phải nộp',
+              note: 'Khớp Tổng thuế TNCN 10% trên Phụ lục 05-2/BK-QTT-TNCN',
+            },
+            {
+              acc: summary.cashAccount,
+              name: summary.cashAccount === '1111' ? 'Tiền mặt (VND)' : 'Tiền gửi ngân hàng (VND)',
+              note: 'Khớp Tổng thực lĩnh đã thanh toán trên bảng lương khoán',
+            },
+          ]
+        : [
+            {
+              acc: '154',
+              name: 'Chi phí sản xuất, kinh doanh dở dang (TT 133)',
+              note: 'Tập hợp thẳng CP nhân công theo Mã công trình / đơn hàng & KMCP NCTT',
+            },
+            {
+              acc: options.payableAccount,
+              name: payableMeta.name,
+              note: payableMeta.note,
+            },
+            {
+              acc: '3335',
+              name: 'Thuế thu nhập cá nhân phải nộp',
+              note: 'Khớp Tổng thuế TNCN 10% trên Phụ lục 05-2/BK-QTT-TNCN',
+            },
+            {
+              acc: summary.cashAccount,
+              name: summary.cashAccount === '1111' ? 'Tiền mặt (VND)' : 'Tiền gửi ngân hàng (VND)',
+              note: 'Khớp Tổng thực lĩnh đã thanh toán trên bảng lương khoán',
+            },
+          ];
 
   const checkStart = 5;
   accountRows.forEach((item, idx) => {
@@ -519,7 +543,11 @@ export async function generateMisaAccountingXlsx(
     `Bước 1: Khai báo hoặc Import trước Danh mục Công trình / ĐTTHCP và ${objectHint} từ Sheet [DM_Doi_Tuong_Cong_Trinh], và tạo Khoản mục chi phí "${options.costItemCode.trim() || 'NCTT'}".`,
     'Bước 2: Mở Phân hệ Tổng hợp → Chứng từ nghiệp vụ khác → Nhập từ Excel → Chọn Sheet [NVK_Hach_Toan_Khoan] (Dòng tiêu đề = 1). MISA sẽ tự ghép cột Ngày hạch toán, Số chứng từ, TK Nợ, TK Có, Số tiền, Mã công trình.',
     `Bước 3: Mở Phân hệ ${isCash ? 'Quỹ → Phiếu chi' : 'Ngân hàng → Chi tiền gửi (Ủy nhiệm chi)'} → Nhập từ Excel → Chọn Sheet [${paySheetName}] (Dòng tiêu đề = 1) để ghi nhận thanh toán thực lĩnh cho công nhân/tổ đội.`,
-    `Bước 4: Kiểm tra lại Bảng cân đối tài khoản trên MISA: TK ${options.payableAccount} (${payableMeta.name}) dư cuối kỳ = 0; ${options.standard === 'TT99' ? 'TK 622 dư cuối kỳ = 0; ' : ''}TK 154 tập hợp đủ chi phí nhân công theo từng Mã công trình.`,
+    `Bước 4: Kiểm tra lại Bảng cân đối tài khoản trên MISA: TK ${options.payableAccount} (${payableMeta.name}) dư cuối kỳ = 0; ${
+      summary.costDebitAccount === '641'
+        ? 'TK 641 ghi nhận đủ chi phí bán hàng (nhân công lắp đặt kèm bán thiết bị/hàng hóa) theo từng đơn hàng.'
+        : `${options.standard === 'TT99' ? 'TK 622 dư cuối kỳ = 0; ' : ''}TK 154 tập hợp đủ chi phí nhân công theo từng Mã công trình / đơn hàng.`
+    }`,
   ];
 
   guideLines.forEach((line, i) => {

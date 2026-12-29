@@ -24,6 +24,11 @@ import {
   formatVND,
   numberToVietnameseWords,
 } from './vietnameseMoney';
+import {
+  getIndustryLabels,
+  resolveAllocationStyle,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 const FONT = 'Times New Roman';
 const SIZE_BODY = 26; // 13pt
@@ -209,14 +214,19 @@ function createDoc(children: (Paragraph | Table)[]): Document {
   });
 }
 
-function getPaymentMethodLabel(method: FiscalPlanSnapshot['paymentMethod']): string {
+function getPaymentMethodLabel(
+  method: FiscalPlanSnapshot['paymentMethod'],
+  isInstall = false
+): string {
+  const memberTerm = isInstall ? 'kỹ thuật viên' : 'công nhân';
+  const leaderTerm = isInstall ? 'Tổ trưởng kỹ thuật' : 'Tổ trưởng';
   switch (method) {
     case 'CHUYEN_KHOAN_CA_NHAN':
-      return 'Chuyển khoản trực tiếp vào tài khoản ngân hàng cá nhân của từng công nhân';
+      return `Chuyển khoản trực tiếp vào tài khoản ngân hàng cá nhân của từng ${memberTerm}`;
     case 'CHUYEN_KHOAN_TO_TRUONG':
-      return 'Chuyển khoản vào tài khoản của Tổ trưởng đại diện (theo Giấy ủy quyền của tập thể tổ đội)';
+      return `Chuyển khoản vào tài khoản của ${leaderTerm} đại diện (theo Giấy ủy quyền của tập thể ${isInstall ? 'tổ kỹ thuật lắp đặt' : 'tổ đội'})`;
     case 'TIEN_MAT':
-      return 'Tiền mặt (có phiếu chi và bảng ký nhận trực tiếp của từng công nhân)';
+      return `Tiền mặt (có phiếu chi và bảng ký nhận trực tiếp của từng ${memberTerm})`;
   }
 }
 
@@ -230,6 +240,10 @@ export async function generateLaborContractDocx(
   projectWorkers: Worker[],
   plan: FiscalPlanSnapshot
 ): Promise<Blob> {
+  const industryMode = resolveIndustryMode(company);
+  const allocationStyle = resolveAllocationStyle(company);
+  const labels = getIndustryLabels(industryMode, allocationStyle);
+  const isInstall = labels.isInstallation;
   const leaderName = leader?.fullName || '................................';
   const allItems = project.batches.flatMap((b) => b.workItems);
   const aggregatedItems = new Map<string, { name: string; unit: string; qty: number; unitPrice: number; amount: number }>();
@@ -256,7 +270,7 @@ export async function generateLaborContractDocx(
       tableHeader: true,
       children: [
         makeCell('STT', { bold: true, align: AlignmentType.CENTER, widthPct: 7, shadingFill: 'F1F5F9' }),
-        makeCell('Nội dung công việc giao khoán', { bold: true, align: AlignmentType.CENTER, widthPct: 43, shadingFill: 'F1F5F9' }),
+        makeCell(isInstall ? 'Nội dung hạng mục lắp đặt giao khoán' : 'Nội dung công việc giao khoán', { bold: true, align: AlignmentType.CENTER, widthPct: 43, shadingFill: 'F1F5F9' }),
         makeCell('ĐVT', { bold: true, align: AlignmentType.CENTER, widthPct: 10, shadingFill: 'F1F5F9' }),
         makeCell('KL dự kiến', { bold: true, align: AlignmentType.CENTER, widthPct: 12, shadingFill: 'F1F5F9' }),
         makeCell('Đơn giá (đ)', { bold: true, align: AlignmentType.CENTER, widthPct: 13, shadingFill: 'F1F5F9' }),
@@ -288,9 +302,13 @@ export async function generateLaborContractDocx(
     }),
   ];
 
+  const contractHeading = isInstall
+    ? labels.contractTitle
+    : 'HỢP ĐỒNG GIAO KHOÁN NHÂN CÔNG THI CÔNG XÂY DỰNG';
+
   const doc = createDoc([
     ...nationalHeader(),
-    para('HỢP ĐỒNG GIAO KHOÁN NHÂN CÔNG THI CÔNG XÂY DỰNG', {
+    para(contractHeading, {
       alignment: AlignmentType.CENTER,
       bold: true,
       size: SIZE_TITLE,
@@ -302,9 +320,19 @@ export async function generateLaborContractDocx(
       spaceAfter: 160,
     }),
     para('- Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015 của Quốc hội nước CHXHCN Việt Nam;', { italics: true, size: SIZE_SMALL }),
-    para('- Căn cứ Luật Xây dựng và các văn bản hướng dẫn thi hành hiện hành;', { italics: true, size: SIZE_SMALL }),
+    para(
+      isInstall
+        ? '- Căn cứ Luật Thương mại và các quy chuẩn, tiêu chuẩn kỹ thuật lắp đặt thiết bị hiện hành;'
+        : '- Căn cứ Luật Xây dựng và các văn bản hướng dẫn thi hành hiện hành;',
+      { italics: true, size: SIZE_SMALL }
+    ),
     para('- Căn cứ Thông tư 111/2013/TT-BTC và Thông tư 80/2021/TT-BTC của Bộ Tài chính về quản lý thuế TNCN;', { italics: true, size: SIZE_SMALL }),
-    para('- Căn cứ nhu cầu thi công và khả năng đáp ứng nhân lực thực tế giữa hai bên.', { italics: true, size: SIZE_SMALL, spaceAfter: 140 }),
+    para(
+      isInstall
+        ? '- Căn cứ nhu cầu lắp đặt thiết bị, chạy thử hệ thống và năng lực kỹ thuật thực tế giữa hai bên.'
+        : '- Căn cứ nhu cầu thi công và khả năng đáp ứng nhân lực thực tế giữa hai bên.',
+      { italics: true, size: SIZE_SMALL, spaceAfter: 140 }
+    ),
     para(
       `Hôm nay, ${formatDateLongVN(project.contractDate)}, tại trụ sở ${company.name}, chúng tôi gồm có:`
     ),
@@ -314,8 +342,18 @@ export async function generateLaborContractDocx(
     para([run('Địa chỉ trụ sở: ', { bold: true }), run(company.address)]),
     para([run('Đại diện pháp luật: ', { bold: true }), run(`${company.representative}   —   Chức vụ: ${company.repTitle}`)]),
     para([run('Tài khoản ngân hàng: ', { bold: true }), run(`${company.bankAccount} tại ${company.bankName}`)]),
-    para('BÊN NHẬN KHOÁN (BÊN B - ĐẠI DIỆN TỔ ĐỘI THI CÔNG):', { bold: true, spaceBefore: 120 }),
-    para([run('Ông/Bà: ', { bold: true }), run(`${leaderName} (Đại diện theo Giấy ủy quyền của ${projectWorkers.length} công nhân)`)]),
+    para(
+      isInstall
+        ? 'BÊN NHẬN KHOÁN (BÊN B - ĐẠI DIỆN TỔ KỸ THUẬT LẮP ĐẶT):'
+        : 'BÊN NHẬN KHOÁN (BÊN B - ĐẠI DIỆN TỔ ĐỘI THI CÔNG):',
+      { bold: true, spaceBefore: 120 }
+    ),
+    para([
+      run('Ông/Bà: ', { bold: true }),
+      run(
+        `${leaderName} (${labels.leaderLabel}, đại diện theo Giấy ủy quyền của ${projectWorkers.length} ${isInstall ? 'kỹ thuật viên' : 'công nhân'})`
+      ),
+    ]),
     para([
       run('Số CCCD: ', { bold: true }),
       run(`${leader?.cccd || '....................'}   —   Ngày cấp: ${formatDateVN(leader?.cccdIssueDate || '')}   —   Nơi cấp: ${leader?.cccdIssuePlace || ''}`),
@@ -324,14 +362,23 @@ export async function generateLaborContractDocx(
     para([run('Địa chỉ thường trú: ', { bold: true }), run(leader?.address || '....................')]),
     para([run('Tài khoản nhận thanh toán: ', { bold: true }), run(`${leader?.bankAccount || '....................'} tại ${leader?.bankName || '....................'}`)]),
     para(
-      'Sau khi bàn bạc, hai bên thống nhất ký kết Hợp đồng giao khoán nhân công với các điều khoản cụ thể như sau:',
+      `Sau khi bàn bạc, hai bên thống nhất ký kết ${isInstall ? 'Hợp đồng giao khoán nhân công lắp đặt' : 'Hợp đồng giao khoán nhân công'} với các điều khoản cụ thể như sau:`,
       { spaceBefore: 120 }
     ),
 
-    para('ĐIỀU 1. NỘI DUNG CÔNG VIỆC VÀ ĐỊA ĐIỂM THI CÔNG', { bold: true, spaceBefore: 140 }),
-    para(`1.1. Bên A đồng ý giao và Bên B đồng ý nhận thi công phần nhân công các hạng mục thuộc công trình: "${project.name}".`),
-    para(`1.2. Địa điểm thi công: ${project.location}.`),
-    para(`1.3. Chỉ huy trưởng giám sát kỹ thuật phía Bên A: ${project.siteManager}.`),
+    para(
+      isInstall
+        ? 'ĐIỀU 1. NỘI DUNG LẮP ĐẶT VÀ ĐỊA ĐIỂM THỰC HIỆN'
+        : 'ĐIỀU 1. NỘI DUNG CÔNG VIỆC VÀ ĐỊA ĐIỂM THI CÔNG',
+      { bold: true, spaceBefore: 140 }
+    ),
+    para(
+      isInstall
+        ? `1.1. Bên A đồng ý giao và Bên B đồng ý nhận thực hiện nhân công lắp đặt, đấu nối, căn chỉnh và chạy thử các hạng mục thuộc: "${project.name}".`
+        : `1.1. Bên A đồng ý giao và Bên B đồng ý nhận thi công phần nhân công các hạng mục thuộc công trình: "${project.name}".`
+    ),
+    para(`1.2. ${labels.entityLocationLabel}: ${project.location}.`),
+    para(`1.3. ${labels.supervisorLabel} phía Bên A: ${project.siteManager}.`),
     para('1.4. Chi tiết danh mục công việc và đơn giá nhân công giao khoán:', { spaceAfter: 100 }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -340,16 +387,16 @@ export async function generateLaborContractDocx(
 
     para('ĐIỀU 2. THỜI GIAN THỰC HIỆN', { bold: true, spaceBefore: 160 }),
     para(
-      `Thời gian thực hiện hợp đồng từ ngày ${formatDateVN(project.startDate)} đến hết ngày ${formatDateVN(project.endDate)} (chia làm ${project.batches.length} đợt nghiệm thu khối lượng hoàn thành thực tế).`
+      `Thời gian thực hiện hợp đồng từ ngày ${formatDateVN(project.startDate)} đến hết ngày ${formatDateVN(project.endDate)} (chia làm ${project.batches.length} đợt ${isInstall ? 'nghiệm thu lắp đặt, chạy thử và bàn giao' : 'nghiệm thu khối lượng hoàn thành thực tế'}).`
     ),
 
     para('ĐIỀU 3. GIÁ TRỊ HỢP ĐỒNG, THANH TOÁN VÀ NGHĨA VỤ THUẾ TNCN', { bold: true, spaceBefore: 140 }),
     para([
       run('3.1. Tổng giá trị giao khoán tạm tính: '),
       run(`${formatVND(project.allocatedBudget)} đồng`, { bold: true }),
-      run(` (Bằng chữ: ${numberToVietnameseWords(project.allocatedBudget)}). Giá trị thanh toán chính thức căn cứ theo Biên bản nghiệm thu khối lượng thực tế từng đợt có xác nhận của hai bên.`),
+      run(` (Bằng chữ: ${numberToVietnameseWords(project.allocatedBudget)}). Giá trị thanh toán chính thức căn cứ theo ${isInstall ? 'Biên bản nghiệm thu lắp đặt, chạy thử và bàn giao' : 'Biên bản nghiệm thu khối lượng thực tế'} từng đợt có xác nhận của hai bên.`),
     ]),
-    para(`3.2. Hình thức thanh toán: ${getPaymentMethodLabel(plan.paymentMethod)}.`),
+    para(`3.2. Hình thức thanh toán: ${getPaymentMethodLabel(plan.paymentMethod, isInstall)}.`),
     para(
       `3.3. Nghĩa vụ thuế Thu nhập cá nhân (TNCN): Bên A thực hiện khấu trừ 10% thuế TNCN tại nguồn đối với từng cá nhân có thu nhập từ 2.000.000 đồng/lần trở lên, trừ trường hợp cá nhân đã có Mã số thuế và lập Bản cam kết mẫu 08/CK-TNCN (Thông tư 80/2021/TT-BTC) tự chịu trách nhiệm trước pháp luật về tổng thu nhập trong năm tính thuế ${company.fiscalYear} không vượt mức giảm trừ gia cảnh ${formatVND(company.pitDeductionAnnual)} đồng/năm.`
     ),
@@ -358,8 +405,16 @@ export async function generateLaborContractDocx(
     ),
 
     para('ĐIỀU 4. TRÁCH NHIỆM CỦA CÁC BÊN', { bold: true, spaceBefore: 140 }),
-    para('4.1. Bên A có trách nhiệm bàn giao mặt bằng, bản vẽ, vật tư đúng tiến độ; tổ chức nghiệm thu kịp thời và thanh toán đầy đủ cho Bên B.'),
-    para('4.2. Bên B có trách nhiệm bố trí đúng danh sách công nhân kèm bản sao CCCD hợp lệ, tuân thủ tuyệt đối quy định an toàn lao động, phòng cháy chữa cháy và nội quy công trường; chịu trách nhiệm phân chia tiền công đầy đủ, minh bạch cho từng thành viên theo bảng thanh toán đã ký xác nhận.'),
+    para(
+      isInstall
+        ? '4.1. Bên A có trách nhiệm bàn giao thiết bị, bản vẽ kỹ thuật, sơ đồ đấu nối và mặt bằng lắp đặt đúng tiến độ; cử Phụ trách kỹ thuật / Giám sát lắp đặt phối hợp nghiệm thu chạy thử và thanh toán đầy đủ cho Bên B.'
+        : '4.1. Bên A có trách nhiệm bàn giao mặt bằng, bản vẽ, vật tư đúng tiến độ; tổ chức nghiệm thu kịp thời và thanh toán đầy đủ cho Bên B.'
+    ),
+    para(
+      isInstall
+        ? '4.2. Bên B có trách nhiệm bố trí đúng danh sách kỹ thuật viên kèm bản sao CCCD hợp lệ, tuân thủ tuyệt đối quy trình an toàn điện, an toàn cơ khí, PCCC và nội quy địa điểm lắp đặt; chịu trách nhiệm phân chia tiền công đầy đủ, minh bạch cho từng thành viên theo bảng thanh toán đã ký xác nhận.'
+        : '4.2. Bên B có trách nhiệm bố trí đúng danh sách công nhân kèm bản sao CCCD hợp lệ, tuân thủ tuyệt đối quy định an toàn lao động, phòng cháy chữa cháy và nội quy công trường; chịu trách nhiệm phân chia tiền công đầy đủ, minh bạch cho từng thành viên theo bảng thanh toán đã ký xác nhận.'
+    ),
 
     para('ĐIỀU 5. HIỆU LỰC HỢP ĐỒNG', { bold: true, spaceBefore: 140 }),
     para(
@@ -370,7 +425,243 @@ export async function generateLaborContractDocx(
     signatureBlock(
       'ĐẠI DIỆN BÊN A',
       '(Ký, ghi rõ họ tên và đóng dấu)',
-      'ĐẠI DIỆN BÊN B',
+      isInstall ? 'ĐẠI DIỆN BÊN B (TỔ TRƯỞNG KỸ THUẬT)' : 'ĐẠI DIỆN BÊN B',
+      '(Ký và ghi rõ họ tên)',
+      company.representative,
+      leaderName
+    ),
+  ]);
+
+  return Packer.toBlob(doc);
+}
+
+/**
+ * 1B. HỢP ĐỒNG NGUYÊN TẮC GIAO KHOÁN LẮP ĐẶT (Chế độ nhiều đơn hàng ngắn ngày 8-24 đơn/năm)
+ * Ký 01 bộ hợp đồng khung cho cả năm, từng đơn hàng dùng Phụ lục / Phiếu giao việc lắp đặt!
+ */
+export async function generateMasterFrameworkContractDocx(
+  company: Company,
+  projects: ConstructionProject[],
+  workers: Worker[],
+  plan: FiscalPlanSnapshot
+): Promise<Blob> {
+  const activeWorkers = workers.filter((w) => w.isActive);
+  const firstLeaderId = projects[0]?.teamLeaderId;
+  const leader =
+    workers.find((w) => w.id === firstLeaderId) ||
+    activeWorkers.find((w) => w.role === 'TO_TRUONG') ||
+    activeWorkers[0];
+  const leaderName = leader?.fullName || '................................';
+  const totalBudget = projects.reduce((s, p) => s + Math.round(p.allocatedBudget), 0);
+  const masterDate = `${company.fiscalYear}-01-02`;
+  const masterContractNo = `01/${company.fiscalYear}/HĐNT-LĐ`;
+
+  // Collect unique unit-price catalog from all batches
+  const catalogMap = new Map<string, { name: string; unit: string; unitPrice: number }>();
+  for (const p of projects) {
+    for (const b of p.batches) {
+      for (const wi of b.workItems) {
+        const key = `${wi.name}|${wi.unit}`;
+        if (!catalogMap.has(key)) {
+          catalogMap.set(key, { name: wi.name, unit: wi.unit, unitPrice: wi.unitPrice });
+        }
+      }
+    }
+  }
+  const catalogItems = Array.from(catalogMap.values()).slice(0, 15);
+
+  const catalogRows: TableRow[] = [
+    new TableRow({
+      tableHeader: true,
+      children: [
+        makeCell('STT', { bold: true, align: AlignmentType.CENTER, widthPct: 8, shadingFill: 'F1F5F9' }),
+        makeCell('Danh mục hạng mục lắp đặt, đấu nối & chạy thử', { bold: true, align: AlignmentType.CENTER, widthPct: 58, shadingFill: 'F1F5F9' }),
+        makeCell('ĐVT', { bold: true, align: AlignmentType.CENTER, widthPct: 14, shadingFill: 'F1F5F9' }),
+        makeCell('Đơn giá khung (đ)', { bold: true, align: AlignmentType.CENTER, widthPct: 20, shadingFill: 'F1F5F9' }),
+      ],
+    }),
+    ...catalogItems.map(
+      (item, idx) =>
+        new TableRow({
+          children: [
+            makeCell(String(idx + 1), { align: AlignmentType.CENTER }),
+            makeCell(item.name),
+            makeCell(item.unit, { align: AlignmentType.CENTER }),
+            makeCell(formatVND(item.unitPrice), { align: AlignmentType.RIGHT }),
+          ],
+        })
+    ),
+  ];
+
+  const doc = createDoc([
+    ...nationalHeader(),
+    para('HỢP ĐỒNG NGUYÊN TẮC GIAO KHOÁN LẮP ĐẶT', {
+      alignment: AlignmentType.CENTER,
+      bold: true,
+      size: SIZE_TITLE,
+      spaceAfter: 40,
+    }),
+    para(`Số: ${masterContractNo}`, {
+      alignment: AlignmentType.CENTER,
+      italics: true,
+      spaceAfter: 160,
+    }),
+    para('- Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015 của Quốc hội nước CHXHCN Việt Nam;', { italics: true, size: SIZE_SMALL }),
+    para('- Căn cứ Luật Thương mại và các quy chuẩn kỹ thuật lắp đặt thiết bị, cơ điện hiện hành;', { italics: true, size: SIZE_SMALL }),
+    para('- Căn cứ Thông tư 111/2013/TT-BTC và Thông tư 80/2021/TT-BTC của Bộ Tài chính về quản lý thuế TNCN;', { italics: true, size: SIZE_SMALL }),
+    para(`- Căn cứ kế hoạch giao hàng, lắp đặt thiết bị cho khách hàng trong năm ${company.fiscalYear} và năng lực đáp ứng của tổ kỹ thuật.`, { italics: true, size: SIZE_SMALL, spaceAfter: 140 }),
+    para(`Hôm nay, ${formatDateLongVN(masterDate)}, tại trụ sở ${company.name}, chúng tôi gồm có:`),
+    para('BÊN GIAO KHOÁN (BÊN A):', { bold: true, spaceBefore: 120 }),
+    para([run('Tên doanh nghiệp: ', { bold: true }), run(company.name)]),
+    para([run('Mã số thuế: ', { bold: true }), run(company.mst)]),
+    para([run('Địa chỉ trụ sở: ', { bold: true }), run(company.address)]),
+    para([run('Đại diện pháp luật: ', { bold: true }), run(`${company.representative}   —   Chức vụ: ${company.repTitle}`)]),
+    para([run('Tài khoản ngân hàng: ', { bold: true }), run(`${company.bankAccount} tại ${company.bankName}`)]),
+
+    para('BÊN NHẬN KHOÁN (BÊN B - ĐẠI DIỆN TỔ KỸ THUẬT LẮP ĐẶT):', { bold: true, spaceBefore: 120 }),
+    para([run('Ông/Bà: ', { bold: true }), run(`${leaderName} (Tổ trưởng kỹ thuật — Đại diện tập thể ${activeWorkers.length} kỹ thuật viên)`)]),
+    para([
+      run('Số CCCD: ', { bold: true }),
+      run(`${leader?.cccd || '....................'}   —   Ngày cấp: ${formatDateVN(leader?.cccdIssueDate || '')}   —   Nơi cấp: ${leader?.cccdIssuePlace || ''}`),
+    ]),
+    para([run('Mã số thuế cá nhân: ', { bold: true }), run(leader?.mstCaNhan || '....................')]),
+    para([run('Địa chỉ thường trú: ', { bold: true }), run(leader?.address || '....................')]),
+    para([run('Tài khoản nhận thanh toán: ', { bold: true }), run(`${leader?.bankAccount || '....................'} tại ${leader?.bankName || '....................'}`)]),
+
+    para('ĐIỀU 1. NGUYÊN TẮC GIAO KHOÁN THEO TỪNG ĐƠN HÀNG LẮP ĐẶT', { bold: true, spaceBefore: 140 }),
+    para(
+      `1.1. Bên A giao cho Bên B thực hiện nhân công lắp đặt thiết bị, đấu nối điện/cơ khí, căn chỉnh vận hành chạy thử và bảo trì bàn giao theo từng đơn hàng phát sinh thực tế trong năm ${company.fiscalYear} (dự kiến ${projects.length} đơn hàng ngắn ngày).`
+    ),
+    para(
+      '1.2. Với mỗi đơn hàng cụ thể, hai bên không cần ký lại hợp đồng nguyên tắc mà chỉ lập "Phụ lục hợp đồng / Phiếu giao việc lắp đặt" ghi rõ địa điểm, thời gian (thường 2–7 ngày), khối lượng và giá trị khoán. Phụ lục / Phiếu giao việc là bộ phận không tách rời của Hợp đồng nguyên tắc này.'
+    ),
+    para('1.3. Bảng đơn giá khung nhân công lắp đặt áp dụng cho các Phụ lục / Phiếu giao việc:', { spaceAfter: 80 }),
+    new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: catalogRows,
+    }),
+
+    para('ĐIỀU 2. NGHIỆM THU, THANH TOÁN VÀ NGHĨA VỤ THUẾ TNCN', { bold: true, spaceBefore: 160 }),
+    para([
+      run(`2.1. Hạn mức dự toán quỹ khoán năm ${company.fiscalYear}: `),
+      run(`${formatVND(totalBudget)} đồng`, { bold: true }),
+      run(` (Bằng chữ: ${numberToVietnameseWords(totalBudget)}). Giá trị quyết toán chính thức tính theo tổng các Biên bản nghiệm thu lắp đặt, chạy thử và bàn giao thực tế từng đơn hàng.`),
+    ]),
+    para(`2.2. Hình thức thanh toán: ${getPaymentMethodLabel(plan.paymentMethod, true)}.`),
+    para(
+      `2.3. Nghĩa vụ thuế TNCN: Bên A thực hiện khấu trừ 10% thuế TNCN đối với từng kỹ thuật viên có thu nhập từ 2.000.000 đồng/lần trở lên, trừ trường hợp cá nhân đã có MST cá nhân và lập Cam kết 08/CK-TNCN với tổng thu nhập năm ${company.fiscalYear} không vượt ${formatVND(company.pitDeductionAnnual)} đồng/năm.`
+    ),
+    para(
+      '2.4. Bản chất pháp lý: Hợp đồng nguyên tắc giao khoán công việc theo kết quả lắp đặt từng đơn hàng; Bên B tự chủ điều phối kỹ thuật viên, không phát sinh quan hệ hợp đồng lao động thường xuyên.'
+    ),
+
+    para('ĐIỀU 3. HIỆU LỰC HỢP ĐỒNG NGUYÊN TẮC', { bold: true, spaceBefore: 140 }),
+    para(
+      `Hợp đồng có hiệu lực từ ngày 02/01/${company.fiscalYear} đến hết ngày 31/12/${company.fiscalYear} và được lập thành 02 (hai) bản có giá trị pháp lý như nhau, mỗi bên giữ 01 bản.`,
+      { spaceAfter: 240 }
+    ),
+    signatureBlock(
+      'ĐẠI DIỆN BÊN A',
+      '(Ký, ghi rõ họ tên và đóng dấu)',
+      'ĐẠI DIỆN BÊN B (TỔ TRƯỞNG KỸ THUẬT)',
+      '(Ký và ghi rõ họ tên)',
+      company.representative,
+      leaderName
+    ),
+  ]);
+
+  return Packer.toBlob(doc);
+}
+
+/**
+ * 1C. PHỤ LỤC HỢP ĐỒNG / PHIẾU GIAO VIỆC LẮP ĐẶT (Gọn 1 trang cho từng đơn hàng ngắn ngày)
+ */
+export async function generateInstallationTaskOrderDocx(
+  company: Company,
+  project: ConstructionProject,
+  leader: Worker | undefined,
+  projectWorkers: Worker[],
+  plan: FiscalPlanSnapshot
+): Promise<Blob> {
+  const leaderName = leader?.fullName || '................................';
+  const masterContractNo = `01/${company.fiscalYear}/HĐNT-LĐ`;
+  const allItems = project.batches.flatMap((b) => b.workItems);
+
+  const workTableRows: TableRow[] = [
+    new TableRow({
+      tableHeader: true,
+      children: [
+        makeCell('STT', { bold: true, align: AlignmentType.CENTER, widthPct: 7, shadingFill: 'F1F5F9' }),
+        makeCell('Hạng mục lắp đặt / đấu nối / chạy thử', { bold: true, align: AlignmentType.CENTER, widthPct: 43, shadingFill: 'F1F5F9' }),
+        makeCell('ĐVT', { bold: true, align: AlignmentType.CENTER, widthPct: 12, shadingFill: 'F1F5F9' }),
+        makeCell('Khối lượng', { bold: true, align: AlignmentType.CENTER, widthPct: 11, shadingFill: 'F1F5F9' }),
+        makeCell('Đơn giá (đ)', { bold: true, align: AlignmentType.CENTER, widthPct: 13, shadingFill: 'F1F5F9' }),
+        makeCell('Thành tiền (đ)', { bold: true, align: AlignmentType.CENTER, widthPct: 14, shadingFill: 'F1F5F9' }),
+      ],
+    }),
+    ...allItems.map(
+      (item, idx) =>
+        new TableRow({
+          children: [
+            makeCell(String(idx + 1), { align: AlignmentType.CENTER }),
+            makeCell(item.name),
+            makeCell(item.unit, { align: AlignmentType.CENTER }),
+            makeCell(item.quantity.toLocaleString('vi-VN'), { align: AlignmentType.RIGHT }),
+            makeCell(formatVND(item.unitPrice), { align: AlignmentType.RIGHT }),
+            makeCell(formatVND(item.amount), { align: AlignmentType.RIGHT }),
+          ],
+        })
+    ),
+    new TableRow({
+      children: [
+        makeCell('', { bold: true, shadingFill: 'F8FAFC' }),
+        makeCell('TỔNG GIÁ TRỊ KHOÁN ĐƠN HÀNG', { bold: true, shadingFill: 'F8FAFC' }),
+        makeCell('', { shadingFill: 'F8FAFC' }),
+        makeCell('', { shadingFill: 'F8FAFC' }),
+        makeCell('', { shadingFill: 'F8FAFC' }),
+        makeCell(formatVND(project.allocatedBudget), { bold: true, align: AlignmentType.RIGHT, shadingFill: 'F8FAFC' }),
+      ],
+    }),
+  ];
+
+  const doc = createDoc([
+    ...nationalHeader(),
+    para('PHỤ LỤC HỢP ĐỒNG / PHIẾU GIAO VIỆC LẮP ĐẶT', {
+      alignment: AlignmentType.CENTER,
+      bold: true,
+      size: SIZE_TITLE,
+      spaceAfter: 30,
+    }),
+    para(`Số: ${project.contractNumber}  (Kèm Hợp đồng nguyên tắc số ${masterContractNo})`, {
+      alignment: AlignmentType.CENTER,
+      italics: true,
+      size: SIZE_SMALL,
+      spaceAfter: 140,
+    }),
+    para(`Hôm nay, ${formatDateLongVN(project.contractDate)}, căn cứ Hợp đồng nguyên tắc giao khoán lắp đặt số ${masterContractNo}, hai bên thống nhất giao nhận thực hiện đơn hàng lắp đặt ngắn ngày như sau:`),
+    para([run('1. Bên giao việc (Bên A): ', { bold: true }), run(`${company.name} — Phụ trách kỹ thuật / Giám sát lắp đặt: ${project.siteManager}`)]),
+    para([run('2. Bên nhận việc (Bên B): ', { bold: true }), run(`Ông/Bà ${leaderName} — Tổ trưởng kỹ thuật (${projectWorkers.length} kỹ thuật viên tham gia)`)]),
+    para([run('3. Đơn hàng lắp đặt: ', { bold: true }), run(`[${project.code}] ${project.name}`)]),
+    para([run('4. Địa điểm lắp đặt / Khách hàng: ', { bold: true }), run(project.location)]),
+    para([
+      run('5. Thời gian thực hiện: ', { bold: true }),
+      run(`Từ ${formatDateVN(project.startDate)} đến ${formatDateVN(project.endDate)} (Mốc giao hàng/xuất HĐ đầu ra: ${formatDateVN(project.outputInvoiceDate)})`),
+    ]),
+    para('6. Chi tiết khối lượng và đơn giá khoán nhân công lắp đặt:', { bold: true, spaceBefore: 100, spaceAfter: 80 }),
+    new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      rows: workTableRows,
+    }),
+    para([
+      run('Tổng giá trị phiếu giao việc: ', { bold: true }),
+      run(`${formatVND(project.allocatedBudget)} đồng`, { bold: true }),
+      run(` (Bằng chữ: ${numberToVietnameseWords(project.allocatedBudget)}).`),
+    ], { spaceBefore: 120 }),
+    para(`Hình thức thanh toán: ${getPaymentMethodLabel(plan.paymentMethod, true)}. Các điều khoản về an toàn kỹ thuật, nghiệm thu chạy thử và thuế TNCN áp dụng theo Hợp đồng nguyên tắc số ${masterContractNo}.`, { spaceAfter: 200 }),
+    signatureBlock(
+      'ĐẠI DIỆN BÊN A (PHỤ TRÁCH KỸ THUẬT / GIÁM ĐỐC)',
+      '(Ký, ghi rõ họ tên và đóng dấu)',
+      'ĐẠI DIỆN BÊN B (TỔ TRƯỞNG KỸ THUẬT)',
       '(Ký và ghi rõ họ tên)',
       company.representative,
       leaderName
@@ -389,6 +680,11 @@ export async function generateAuthorizationDocx(
   leader: Worker | undefined,
   projectWorkers: Worker[]
 ): Promise<Blob> {
+  const labels = getIndustryLabels(
+    resolveIndustryMode(company),
+    resolveAllocationStyle(company)
+  );
+  const isInstall = labels.isInstallation;
   const leaderName = leader?.fullName || '................................';
 
   const memberRows: TableRow[] = [
@@ -396,7 +692,7 @@ export async function generateAuthorizationDocx(
       tableHeader: true,
       children: [
         makeCell('STT', { bold: true, align: AlignmentType.CENTER, widthPct: 7, shadingFill: 'F1F5F9' }),
-        makeCell('Họ và tên công nhân', { bold: true, align: AlignmentType.CENTER, widthPct: 24, shadingFill: 'F1F5F9' }),
+        makeCell(isInstall ? 'Họ và tên kỹ thuật viên' : 'Họ và tên công nhân', { bold: true, align: AlignmentType.CENTER, widthPct: 24, shadingFill: 'F1F5F9' }),
         makeCell('Số CCCD', { bold: true, align: AlignmentType.CENTER, widthPct: 18, shadingFill: 'F1F5F9' }),
         makeCell('MST cá nhân', { bold: true, align: AlignmentType.CENTER, widthPct: 16, shadingFill: 'F1F5F9' }),
         makeCell('Địa chỉ thường trú', { bold: true, align: AlignmentType.CENTER, widthPct: 21, shadingFill: 'F1F5F9' }),
@@ -426,20 +722,30 @@ export async function generateAuthorizationDocx(
       size: SIZE_TITLE,
       spaceAfter: 30,
     }),
-    para(`(V/v đại diện ký Hợp đồng giao khoán, nghiệm thu khối lượng và nhận tiền công nhân công)`, {
-      alignment: AlignmentType.CENTER,
-      italics: true,
-      size: SIZE_SMALL,
-      spaceAfter: 160,
-    }),
-    para(`Hôm nay, ${formatDateLongVN(project.contractDate)}, tại công trình "${project.name}" (${project.location}).`),
-    para('1. BÊN ỦY QUYỀN (Tập thể công nhân tham gia thi công tổ đội):', { bold: true, spaceBefore: 100 }),
+    para(
+      isInstall
+        ? '(V/v đại diện ký Hợp đồng/Phiếu giao việc lắp đặt, nghiệm thu chạy thử và nhận tiền công nhân công)'
+        : '(V/v đại diện ký Hợp đồng giao khoán, nghiệm thu khối lượng và nhận tiền công nhân công)',
+      {
+        alignment: AlignmentType.CENTER,
+        italics: true,
+        size: SIZE_SMALL,
+        spaceAfter: 160,
+      }
+    ),
+    para(`Hôm nay, ${formatDateLongVN(project.contractDate)}, tại ${labels.entitySingular.toLowerCase()} "${project.name}" (${project.location}).`),
+    para(
+      isInstall
+        ? '1. BÊN ỦY QUYỀN (Tập thể kỹ thuật viên tham gia tổ kỹ thuật lắp đặt):'
+        : '1. BÊN ỦY QUYỀN (Tập thể công nhân tham gia thi công tổ đội):',
+      { bold: true, spaceBefore: 100 }
+    ),
     para(`Gồm ${projectWorkers.length} cá nhân có tên trong danh sách đính kèm dưới đây, cùng nhất trí ủy quyền cho:`, { spaceAfter: 80 }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: memberRows,
     }),
-    para('2. BÊN ĐƯỢC ỦY QUYỀN (TỔ TRƯỞNG ĐẠI DIỆN):', { bold: true, spaceBefore: 160 }),
+    para(`2. BÊN ĐƯỢC ỦY QUYỀN (${labels.leaderLabel.toUpperCase()} ĐẠI DIỆN):`, { bold: true, spaceBefore: 160 }),
     para([run('Ông/Bà: ', { bold: true }), run(leaderName)]),
     para([
       run('Số CCCD: ', { bold: true }),
@@ -450,16 +756,16 @@ export async function generateAuthorizationDocx(
 
     para('3. PHẠM VI VÀ THỜI HẠN ỦY QUYỀN:', { bold: true, spaceBefore: 120 }),
     para(
-      `Thay mặt tập thể công nhân trực tiếp giao dịch, ký kết Hợp đồng giao khoán số ${project.contractNumber}, ký Biên bản nghiệm thu khối lượng từng đợt, ký Biên bản thanh lý hợp đồng và nhận tiền thanh toán từ ${company.name} để chi trả đầy đủ cho từng cá nhân theo Bảng chấm công và Bảng thanh toán khoán.`
+      `Thay mặt tập thể ${isInstall ? 'tổ kỹ thuật lắp đặt' : 'công nhân'} trực tiếp giao dịch, ký kết ${labels.isShortOrders && isInstall ? 'Phụ lục / Phiếu giao việc lắp đặt' : 'Hợp đồng giao khoán'} số ${project.contractNumber}, ký ${isInstall ? 'Biên bản nghiệm thu lắp đặt, chạy thử và bàn giao' : 'Biên bản nghiệm thu khối lượng từng đợt'}, ký Biên bản thanh lý và nhận tiền thanh toán từ ${company.name} để chi trả đầy đủ cho từng cá nhân theo Bảng chấm công và Bảng thanh toán khoán.`
     ),
     para(
-      `Thời hạn ủy quyền kể từ ngày ${formatDateVN(project.contractDate)} cho đến khi hoàn tất toàn bộ nghĩa vụ quyết toán công trình "${project.name}". Tập thể công nhân cam kết chịu trách nhiệm hoàn toàn về việc ủy quyền này và không khiếu nại về sau.`,
+      `Thời hạn ủy quyền kể từ ngày ${formatDateVN(project.contractDate)} cho đến khi hoàn tất toàn bộ nghĩa vụ quyết toán "${project.name}". Tập thể ${isInstall ? 'kỹ thuật viên' : 'công nhân'} cam kết chịu trách nhiệm hoàn toàn về việc ủy quyền này và không khiếu nại về sau.`,
       { spaceAfter: 240 }
     ),
     signatureBlock(
       'XÁC NHẬN CỦA ĐƠN VỊ GIAO KHOÁN',
       '(Ký, ghi rõ họ tên và đóng dấu)',
-      'NGƯỜI ĐƯỢC ỦY QUYỀN (TỔ TRƯỞNG)',
+      `NGƯỜI ĐƯỢC ỦY QUYỀN (${labels.leaderLabel.toUpperCase()})`,
       '(Ký và ghi rõ họ tên)',
       company.representative,
       leaderName
@@ -478,6 +784,11 @@ export async function generateAcceptanceReportDocx(
   batch: ProjectBatch,
   leader: Worker | undefined
 ): Promise<Blob> {
+  const labels = getIndustryLabels(
+    resolveIndustryMode(company),
+    resolveAllocationStyle(company)
+  );
+  const isInstall = labels.isInstallation;
   const leaderName = leader?.fullName || '................................';
 
   const itemRows: TableRow[] = [
@@ -485,7 +796,10 @@ export async function generateAcceptanceReportDocx(
       tableHeader: true,
       children: [
         makeCell('STT', { bold: true, align: AlignmentType.CENTER, widthPct: 7, shadingFill: 'F1F5F9' }),
-        makeCell('Tên hạng mục công việc hoàn thành', { bold: true, align: AlignmentType.CENTER, widthPct: 43, shadingFill: 'F1F5F9' }),
+        makeCell(
+          isInstall ? 'Tên hạng mục lắp đặt, chạy thử hoàn thành' : 'Tên hạng mục công việc hoàn thành',
+          { bold: true, align: AlignmentType.CENTER, widthPct: 43, shadingFill: 'F1F5F9' }
+        ),
         makeCell('ĐVT', { bold: true, align: AlignmentType.CENTER, widthPct: 10, shadingFill: 'F1F5F9' }),
         makeCell('Khối lượng', { bold: true, align: AlignmentType.CENTER, widthPct: 12, shadingFill: 'F1F5F9' }),
         makeCell('Đơn giá (đ)', { bold: true, align: AlignmentType.CENTER, widthPct: 13, shadingFill: 'F1F5F9' }),
@@ -519,24 +833,48 @@ export async function generateAcceptanceReportDocx(
 
   const doc = createDoc([
     ...nationalHeader(),
-    para(`BIÊN BẢN NGHIỆM THU KHỐI LƯỢNG CÔNG VIỆC HOÀN THÀNH`, {
-      alignment: AlignmentType.CENTER,
-      bold: true,
-      size: SIZE_TITLE,
-      spaceAfter: 30,
-    }),
+    para(
+      isInstall
+        ? 'BIÊN BẢN NGHIỆM THU LẮP ĐẶT, CHẠY THỬ VÀ BÀN GIAO'
+        : 'BIÊN BẢN NGHIỆM THU KHỐI LƯỢNG CÔNG VIỆC HOÀN THÀNH',
+      {
+        alignment: AlignmentType.CENTER,
+        bold: true,
+        size: SIZE_TITLE,
+        spaceAfter: 30,
+      }
+    ),
     para(`Đợt ${String(batch.batchNumber).padStart(2, '0')} — Tháng ${String(batch.month).padStart(2, '0')}/${company.fiscalYear}`, {
       alignment: AlignmentType.CENTER,
       bold: true,
       italics: true,
       spaceAfter: 160,
     }),
-    para(`- Căn cứ Hợp đồng giao khoán nhân công số ${project.contractNumber} ký ngày ${formatDateVN(project.contractDate)};`, { italics: true, size: SIZE_SMALL }),
-    para(`- Căn cứ tiến độ thi công thực tế từ ngày ${formatDateVN(batch.startDate)} đến ngày ${formatDateVN(batch.endDate)} tại công trình.`, { italics: true, size: SIZE_SMALL, spaceAfter: 120 }),
-    para(`Hôm nay, ${formatDateLongVN(batch.acceptanceDate)}, tại công trình "${project.name}" (${project.location}), chúng tôi gồm có:`),
-    para([run('1. Đại diện Bên giao khoán (Bên A): ', { bold: true }), run(`${company.name} — Chỉ huy trưởng: ${project.siteManager}`)]),
-    para([run('2. Đại diện Bên nhận khoán (Bên B): ', { bold: true }), run(`Ông/Bà ${leaderName} — Tổ trưởng tổ đội (CCCD: ${leader?.cccd || ''})`)]),
-    para('Cùng tiến hành kiểm tra, đo đạc và nghiệm thu khối lượng công việc nhân công hoàn thành đợt này với kết quả như sau:', { spaceAfter: 100 }),
+    para(
+      isInstall && labels.isShortOrders
+        ? `- Căn cứ Hợp đồng nguyên tắc giao khoán lắp đặt số 01/${company.fiscalYear}/HĐNT-LĐ và Phiếu giao việc số ${project.contractNumber} ngày ${formatDateVN(project.contractDate)};`
+        : `- Căn cứ ${isInstall ? 'Hợp đồng giao khoán nhân công lắp đặt' : 'Hợp đồng giao khoán nhân công'} số ${project.contractNumber} ký ngày ${formatDateVN(project.contractDate)};`,
+      { italics: true, size: SIZE_SMALL }
+    ),
+    para(
+      `- Căn cứ kết quả ${isInstall ? 'lắp đặt, đấu nối và chạy thử thực tế' : 'thi công thực tế'} từ ngày ${formatDateVN(batch.startDate)} đến ngày ${formatDateVN(batch.endDate)}.`,
+      { italics: true, size: SIZE_SMALL, spaceAfter: 120 }
+    ),
+    para(`Hôm nay, ${formatDateLongVN(batch.acceptanceDate)}, tại ${labels.entitySingular.toLowerCase()} "${project.name}" (${project.location}), chúng tôi gồm có:`),
+    para([
+      run('1. Đại diện Bên giao khoán (Bên A): ', { bold: true }),
+      run(`${company.name} — ${labels.supervisorLabel}: ${project.siteManager}`),
+    ]),
+    para([
+      run('2. Đại diện Bên nhận khoán (Bên B): ', { bold: true }),
+      run(`Ông/Bà ${leaderName} — ${labels.leaderLabel} (CCCD: ${leader?.cccd || ''})`),
+    ]),
+    para(
+      isInstall
+        ? 'Cùng tiến hành kiểm tra kỹ thuật, nghiệm thu lắp đặt, chạy thử không tải/có tải và bàn giao khối lượng hoàn thành đợt này với kết quả như sau:'
+        : 'Cùng tiến hành kiểm tra, đo đạc và nghiệm thu khối lượng công việc nhân công hoàn thành đợt này với kết quả như sau:',
+      { spaceAfter: 100 }
+    ),
 
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
@@ -555,15 +893,19 @@ export async function generateAcceptanceReportDocx(
       run(`${formatVND(batch.netAmount)} đồng`, { bold: true }),
     ]),
     para(
-      'Đánh giá chất lượng & tiến độ: Khối lượng công việc hoàn thành đảm bảo đúng yêu cầu kỹ thuật, bản vẽ thiết kế, an toàn lao động và tiến độ đề ra. Hai bên thống nhất nghiệm thu làm cơ sở thanh toán chi phí nhân công đợt này.',
+      isInstall
+        ? 'Đánh giá kỹ thuật & chạy thử: Toàn bộ thiết bị, tủ điện, tuyến dây/ống đã được lắp đặt đúng bản vẽ, đấu nối chắc chắn, kiểm tra cách điện và vận hành chạy thử đạt thông số kỹ thuật, đảm bảo an toàn và đủ điều kiện bàn giao đưa vào sử dụng. Hai bên thống nhất nghiệm thu làm cơ sở thanh toán chi phí nhân công lắp đặt đợt này.'
+        : 'Đánh giá chất lượng & tiến độ: Khối lượng công việc hoàn thành đảm bảo đúng yêu cầu kỹ thuật, bản vẽ thiết kế, an toàn lao động và tiến độ đề ra. Hai bên thống nhất nghiệm thu làm cơ sở thanh toán chi phí nhân công đợt này.',
       { spaceBefore: 100, spaceAfter: 240 }
     ),
     signatureBlock(
-      'ĐẠI DIỆN BÊN A (CHỈ HUY TRƯỞNG / GIÁM ĐỐC)',
+      isInstall
+        ? 'ĐẠI DIỆN BÊN A (PHỤ TRÁCH KỸ THUẬT / GIÁM SÁT LẮP ĐẶT)'
+        : 'ĐẠI DIỆN BÊN A (CHỈ HUY TRƯỞNG / GIÁM ĐỐC)',
       '(Ký, ghi rõ họ tên và đóng dấu)',
-      'ĐẠI DIỆN BÊN B (TỔ TRƯỞNG)',
+      `ĐẠI DIỆN BÊN B (${labels.leaderLabel.toUpperCase()})`,
       '(Ký và ghi rõ họ tên)',
-      company.representative,
+      isInstall ? `${project.siteManager} / ${company.representative}` : company.representative,
       leaderName
     ),
   ]);
@@ -580,6 +922,11 @@ export async function generateContractLiquidationDocx(
   leader: Worker | undefined,
   plan: FiscalPlanSnapshot
 ): Promise<Blob> {
+  const labels = getIndustryLabels(
+    resolveIndustryMode(company),
+    resolveAllocationStyle(company)
+  );
+  const isInstall = labels.isInstallation;
   const leaderName = leader?.fullName || '................................';
   const totalGross = project.batches.reduce((s, b) => s + b.budgetAmount, 0);
   const totalTax = project.batches.reduce((s, b) => s + b.taxAmount, 0);
@@ -625,42 +972,54 @@ export async function generateContractLiquidationDocx(
 
   const doc = createDoc([
     ...nationalHeader(),
-    para('BIÊN BẢN THANH LÝ HỢP ĐỒNG GIAO KHOÁN NHÂN CÔNG', {
+    para(labels.liquidationTitle, {
       alignment: AlignmentType.CENTER,
       bold: true,
       size: SIZE_TITLE,
       spaceAfter: 30,
     }),
-    para(`(Kèm theo Hợp đồng số ${project.contractNumber})`, {
-      alignment: AlignmentType.CENTER,
-      italics: true,
-      spaceAfter: 160,
-    }),
+    para(
+      isInstall && labels.isShortOrders
+        ? `(Kèm theo Phiếu giao việc lắp đặt số ${project.contractNumber} — HĐ nguyên tắc 01/${company.fiscalYear}/HĐNT-LĐ)`
+        : `(Kèm theo Hợp đồng số ${project.contractNumber})`,
+      {
+        alignment: AlignmentType.CENTER,
+        italics: true,
+        spaceAfter: 160,
+      }
+    ),
     para(`Hôm nay, ${formatDateLongVN(lastDate)}, tại văn phòng ${company.name}, chúng tôi gồm có:`),
     para([run('BÊN A (BÊN GIAO KHOÁN): ', { bold: true }), run(`${company.name} — Đại diện: ${company.representative} (${company.repTitle})`)]),
-    para([run('BÊN B (BÊN NHẬN KHOÁN): ', { bold: true }), run(`Ông/Bà ${leaderName} — CCCD: ${leader?.cccd || ''} — Đại diện tổ đội thi công`)]),
-    para(`Hai bên thống nhất lập Biên bản thanh lý Hợp đồng giao khoán số ${project.contractNumber} thuộc công trình "${project.name}" với các nội dung sau:`),
+    para([
+      run('BÊN B (BÊN NHẬN KHOÁN): ', { bold: true }),
+      run(`Ông/Bà ${leaderName} — CCCD: ${leader?.cccd || ''} — ${labels.leaderLabel} đại diện ${labels.crewLabel}`),
+    ]),
+    para(`Hai bên thống nhất lập Biên bản thanh lý số ${project.contractNumber} thuộc ${labels.entitySingular.toLowerCase()} "${project.name}" với các nội dung sau:`),
     para('1. Tổng hợp giá trị quyết toán khối lượng và nghĩa vụ thuế TNCN:', { bold: true, spaceBefore: 120, spaceAfter: 80 }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: batchRows,
     }),
     para([
-      run('Tổng giá trị quyết toán hợp đồng: ', { bold: true }),
+      run('Tổng giá trị quyết toán: ', { bold: true }),
       run(`${formatVND(totalGross)} đồng`, { bold: true }),
       run(` (${numberToVietnameseWords(totalGross)})`),
     ], { spaceBefore: 140 }),
-    para(`Hình thức thanh toán: ${getPaymentMethodLabel(plan.paymentMethod)}.`),
+    para(`Hình thức thanh toán: ${getPaymentMethodLabel(plan.paymentMethod, isInstall)}.`),
     para(
-      '2. Kết luận thanh lý: Bên B đã hoàn thành đầy đủ khối lượng công việc đảm bảo chất lượng, kỹ thuật và bàn giao mặt bằng sạch sẽ. Bên A đã quyết toán đầy đủ chi phí nhân công và thực hiện nghĩa vụ kê khai, khấu trừ thuế TNCN theo đúng quy định pháp luật. Hợp đồng giao khoán số ' +
-        project.contractNumber +
-        ' chấm dứt hiệu lực kể từ ngày ký biên bản này, hai bên không còn khiếu nại hay tranh chấp nào khác.',
+      isInstall
+        ? '2. Kết luận thanh lý: Bên B đã hoàn thành đầy đủ hạng mục lắp đặt, chạy thử và bàn giao kỹ thuật đạt yêu cầu. Bên A đã quyết toán đầy đủ chi phí nhân công và thực hiện nghĩa vụ kê khai, khấu trừ thuế TNCN theo đúng quy định pháp luật. Hồ sơ số ' +
+          project.contractNumber +
+          ' chấm dứt hiệu lực kể từ ngày ký biên bản này, hai bên không còn khiếu nại hay tranh chấp nào khác.'
+        : '2. Kết luận thanh lý: Bên B đã hoàn thành đầy đủ khối lượng công việc đảm bảo chất lượng, kỹ thuật và bàn giao mặt bằng sạch sẽ. Bên A đã quyết toán đầy đủ chi phí nhân công và thực hiện nghĩa vụ kê khai, khấu trừ thuế TNCN theo đúng quy định pháp luật. Hợp đồng giao khoán số ' +
+          project.contractNumber +
+          ' chấm dứt hiệu lực kể từ ngày ký biên bản này, hai bên không còn khiếu nại hay tranh chấp nào khác.',
       { spaceBefore: 100, spaceAfter: 240 }
     ),
     signatureBlock(
       'ĐẠI DIỆN BÊN A',
       '(Ký, ghi rõ họ tên và đóng dấu)',
-      'ĐẠI DIỆN BÊN B',
+      isInstall ? 'ĐẠI DIỆN BÊN B (TỔ TRƯỞNG KỸ THUẬT)' : 'ĐẠI DIỆN BÊN B',
       '(Ký và ghi rõ họ tên)',
       company.representative,
       leaderName
@@ -782,6 +1141,11 @@ export async function generateAuditChecklistDocx(
   workers: Worker[],
   plan: FiscalPlanSnapshot
 ): Promise<Blob> {
+  const labels = getIndustryLabels(
+    resolveIndustryMode(company),
+    resolveAllocationStyle(company)
+  );
+  const isInstall = labels.isInstallation;
   const totalBudget = plan.projects.reduce((s, p) => s + p.allocatedBudget, 0);
   const totalTax = plan.projects.reduce(
     (s, p) => s + p.batches.reduce((sb, b) => sb + b.taxAmount, 0),
@@ -793,8 +1157,8 @@ export async function generateAuditChecklistDocx(
     new TableRow({
       tableHeader: true,
       children: [
-        makeCell('Mã CT', { bold: true, align: AlignmentType.CENTER, widthPct: 10, shadingFill: 'F1F5F9' }),
-        makeCell('Tên công trình & Số HĐ giao khoán', { bold: true, align: AlignmentType.CENTER, widthPct: 38, shadingFill: 'F1F5F9' }),
+        makeCell(labels.entityCodeLabel, { bold: true, align: AlignmentType.CENTER, widthPct: 10, shadingFill: 'F1F5F9' }),
+        makeCell(`Tên ${labels.entitySingular.toLowerCase()} & Số HĐ/Phiếu giao việc`, { bold: true, align: AlignmentType.CENTER, widthPct: 38, shadingFill: 'F1F5F9' }),
         makeCell('HĐ đầu ra', { bold: true, align: AlignmentType.CENTER, widthPct: 14, shadingFill: 'F1F5F9' }),
         makeCell('Số đợt', { bold: true, align: AlignmentType.CENTER, widthPct: 10, shadingFill: 'F1F5F9' }),
         makeCell('Quỹ khoán (đ)', { bold: true, align: AlignmentType.CENTER, widthPct: 15, shadingFill: 'F1F5F9' }),
@@ -806,7 +1170,7 @@ export async function generateAuditChecklistDocx(
       return new TableRow({
         children: [
           makeCell(p.code, { align: AlignmentType.CENTER, bold: true }),
-          makeCell(`${p.name}\n(HĐ: ${p.contractNumber})`),
+          makeCell(`${p.name}\n(HĐ/PL: ${p.contractNumber})`),
           makeCell(formatDateVN(p.outputInvoiceDate), { align: AlignmentType.CENTER }),
           makeCell(String(p.batches.length), { align: AlignmentType.CENTER }),
           makeCell(formatVND(p.allocatedBudget), { align: AlignmentType.RIGHT }),
@@ -817,7 +1181,7 @@ export async function generateAuditChecklistDocx(
     new TableRow({
       children: [
         makeCell('TỔNG', { bold: true, align: AlignmentType.CENTER, shadingFill: 'F8FAFC' }),
-        makeCell(`${plan.projects.length} công trình năm tài chính ${company.fiscalYear}`, { bold: true, shadingFill: 'F8FAFC' }),
+        makeCell(`${plan.projects.length} ${labels.entityPlural.toLowerCase()} năm tài chính ${company.fiscalYear}`, { bold: true, shadingFill: 'F8FAFC' }),
         makeCell('', { shadingFill: 'F8FAFC' }),
         makeCell(
           String(plan.projects.reduce((s, p) => s + p.batches.length, 0)),
@@ -831,29 +1195,45 @@ export async function generateAuditChecklistDocx(
 
   const doc = createDoc([
     ...nationalHeader(),
-    para(`MỤC LỤC HỒ SƠ CHI PHÍ KHOÁN NHÂN CÔNG XÂY DỰNG NĂM ${company.fiscalYear}`, {
-      alignment: AlignmentType.CENTER,
-      bold: true,
-      size: SIZE_TITLE,
-      spaceAfter: 140,
-    }),
+    para(
+      isInstall
+        ? `MỤC LỤC HỒ SƠ CHI PHÍ KHOÁN NHÂN CÔNG LẮP ĐẶT NĂM ${company.fiscalYear}`
+        : `MỤC LỤC HỒ SƠ CHI PHÍ KHOÁN NHÂN CÔNG XÂY DỰNG NĂM ${company.fiscalYear}`,
+      {
+        alignment: AlignmentType.CENTER,
+        bold: true,
+        size: SIZE_TITLE,
+        spaceAfter: 140,
+      }
+    ),
     para([run('Đơn vị: ', { bold: true }), run(company.name)]),
     para([run('Mã số thuế: ', { bold: true }), run(company.mst)]),
+    para([run('Ngành nghề áp dụng: ', { bold: true }), run(labels.modeName)]),
     para([run('Tổng quỹ nhân công khoán quyết toán: ', { bold: true }), run(`${formatVND(totalBudget)} đồng (${numberToVietnameseWords(totalBudget)})`)]),
     para([run('Tổng thuế TNCN khấu trừ tại nguồn: ', { bold: true }), run(`${formatVND(totalTax)} đồng   —   Thực chi: ${formatVND(totalNet)} đồng`)]),
-    para([run('Tổng nhân sự tổ đội tham gia: ', { bold: true }), run(`${workers.filter((w) => w.isActive).length} công nhân`)]),
-    para('1. Bảng tổng hợp các công trình quyết toán trong năm:', { bold: true, spaceBefore: 140, spaceAfter: 80 }),
+    para([run('Tổng nhân sự tham gia: ', { bold: true }), run(`${workers.filter((w) => w.isActive).length} ${isInstall ? 'kỹ thuật viên' : 'công nhân'}`)]),
+    para(`1. Bảng tổng hợp các ${labels.entityPlural.toLowerCase()} quyết toán trong năm:`, { bold: true, spaceBefore: 140, spaceAfter: 80 }),
     new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: projectRows,
     }),
-    para('2. Danh mục bộ chứng từ kẹp lưu giải trình thanh tra thuế cho từng công trình:', { bold: true, spaceBefore: 160 }),
-    para('   [x] 01. Hợp đồng giao khoán nhân công ký với Tổ trưởng đại diện (kèm phụ lục đơn giá).'),
-    para('   [x] 02. Giấy ủy quyền tập thể công nhân cho Tổ trưởng (đầy đủ chữ ký và bản sao CCCD 12 số).'),
-    para('   [x] 03. Biên bản nghiệm thu khối lượng công việc hoàn thành từng đợt (ngày nghiệm thu <= ngày hóa đơn đầu ra).'),
-    para('   [x] 04. Bảng chấm công thực tế hàng ngày (đã kiểm soát chống trùng lặp 100% giữa các công trình).'),
+    para(`2. Danh mục bộ chứng từ kẹp lưu giải trình thanh tra thuế:`, { bold: true, spaceBefore: 160 }),
+    para(
+      isInstall && labels.isShortOrders
+        ? '   [x] 01. Hợp đồng nguyên tắc giao khoán lắp đặt (ký 01 bộ cho cả năm) kèm Phụ lục / Phiếu giao việc cho từng đơn hàng.'
+        : isInstall
+          ? '   [x] 01. Hợp đồng giao khoán nhân công lắp đặt ký với Tổ trưởng kỹ thuật đại diện (kèm phụ lục đơn giá).'
+          : '   [x] 01. Hợp đồng giao khoán nhân công ký với Tổ trưởng đại diện (kèm phụ lục đơn giá).'
+    ),
+    para(`   [x] 02. Giấy ủy quyền tập thể ${isInstall ? 'tổ kỹ thuật cho Tổ trưởng kỹ thuật' : 'công nhân cho Tổ trưởng'} (đầy đủ chữ ký và bản sao CCCD 12 số).`),
+    para(
+      isInstall
+        ? '   [x] 03. Biên bản nghiệm thu lắp đặt, chạy thử và bàn giao có xác nhận của Phụ trách kỹ thuật / Giám sát lắp đặt (ngày nghiệm thu <= ngày giao hàng/hóa đơn đầu ra).'
+        : '   [x] 03. Biên bản nghiệm thu khối lượng công việc hoàn thành từng đợt (ngày nghiệm thu <= ngày hóa đơn đầu ra).'
+    ),
+    para('   [x] 04. Bảng chấm công thực tế hàng ngày (đã kiểm soát chống trùng lặp 100% theo CCCD).'),
     para('   [x] 05. Bảng thanh toán tiền khoán nhân công, khấu trừ thuế TNCN 10% hoặc Mẫu 08/CK-TNCN.'),
-    para('   [x] 06. Biên bản thanh lý hợp đồng giao khoán và Ủy nhiệm chi / Phiếu chi ngân hàng.'),
+    para('   [x] 06. Biên bản thanh lý và Ủy nhiệm chi / Phiếu chi ngân hàng.'),
     para('   [x] 07. Bảng tổng hợp quyết toán thuế TNCN năm (phụ lục 05-2BK-QTT-TNCN).', { spaceAfter: 240 }),
     signatureBlock(
       'NGƯỜI LẬP BIỂU (KẾ TOÁN)',

@@ -9,7 +9,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { AccountingStandard, Company, WorkspaceStore } from '../types/schema';
+import {
+  AccountingStandard,
+  AllocationStyle,
+  Company,
+  ExpenseAccount,
+  IndustryMode,
+  WorkspaceStore,
+} from '../types/schema';
 import { makeId } from '../engine/deterministicEngine';
 import {
   CleanupReport,
@@ -86,6 +93,9 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
       fiscalYear: 2026,
       pitDeductionAnnual: 186_000_000,
       accountingStandard: 'TT133',
+      industryMode: 'XAY_DUNG',
+      allocationStyle: 'CONG_TRINH_DAI_NGAY',
+      expenseAccount: '154',
     });
   };
 
@@ -291,6 +301,107 @@ export const CompanySettingsModal: React.FC<CompanySettingsModalProps> = ({
                 </button>
               </div>
             </div>
+            <div className="sm:col-span-2 pt-3 border-t border-slate-200 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-800 mb-1.5">
+                  Bước 1 · Chế độ đa ngành nghề (Tự động đổi vai trò, khung đơn giá, hạng mục & mẫu Word)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        industryMode: 'XAY_DUNG',
+                        allocationStyle: form.allocationStyle || 'CONG_TRINH_DAI_NGAY',
+                      })
+                    }
+                    className={`p-3 text-left rounded-md border transition-colors ${
+                      (form.industryMode || 'XAY_DUNG') === 'XAY_DUNG'
+                        ? 'border-blue-700 bg-blue-50/70 text-slate-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900">
+                      Xây dựng & Thi công công trình (XAY_DUNG)
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tổ trưởng · Thợ chính · Thợ phụ · Khung 300k–650k/công · Chỉ huy trưởng
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        industryMode: 'LAP_DAT',
+                      })
+                    }
+                    className={`p-3 text-left rounded-md border transition-colors ${
+                      form.industryMode === 'LAP_DAT'
+                        ? 'border-blue-700 bg-blue-50/70 text-slate-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900">
+                      Lắp đặt thiết bị / Cơ điện / Hệ thống (LAP_DAT)
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tổ trưởng KT · KTV chính · Phụ KT · Khung 400k–850k/công · PTKT lắp đặt
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Chế độ phân bổ dự án / đơn hàng
+                  </label>
+                  <select
+                    value={form.allocationStyle || 'CONG_TRINH_DAI_NGAY'}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        allocationStyle: e.target.value as AllocationStyle,
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-xs"
+                  >
+                    <option value="CONG_TRINH_DAI_NGAY">
+                      Công trình dài ngày (3–4 dự án/năm · HĐ riêng từng công trình)
+                    </option>
+                    <option value="DON_HANG_NGAN_NGAY">
+                      Đơn hàng lắp đặt ngắn ngày (8–24 đơn/năm · 1 HĐ nguyên tắc + Phiếu giao việc)
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Tài khoản chi phí đầu ra khi xuất MISA/AMIS
+                  </label>
+                  <select
+                    value={form.expenseAccount || '154'}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        expenseAccount: e.target.value as ExpenseAccount,
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-xs"
+                  >
+                    <option value="154">
+                      TK 154 — Chi phí SXKD dở dang (Dịch vụ lắp đặt / xây lắp)
+                    </option>
+                    <option value="641">
+                      TK 641 — Chi phí bán hàng (Lắp đặt kèm bán thiết bị/hàng hóa)
+                    </option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Chế độ kế toán mặc định (xuất định khoản MISA SME / AMIS)

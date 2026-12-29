@@ -17,6 +17,12 @@ import type { ParsedWorkersResult } from '../exporters/excelImporter';
 import { downloadBlob } from '../exporters/downloadBlob';
 import { ocrCccdBatch, OcrWorkerCandidate } from '../services/aiService';
 import { formatVND } from '../exporters/vietnameseMoney';
+import {
+  getDailyRateRange,
+  getRoleDefaults,
+  getRoleLabel,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 interface WorkersViewProps {
   company: Company;
@@ -29,18 +35,6 @@ interface WorkersViewProps {
   onAddWorkersBulk: (newWorkers: Worker[], mergeDuplicates?: boolean) => void;
   onDeleteWorker: (workerId: string) => void;
 }
-
-const ROLE_LABELS: Record<WorkerRole, string> = {
-  TO_TRUONG: 'Tổ trưởng',
-  THO_CHINH: 'Thợ chính',
-  THO_PHU: 'Thợ phụ',
-};
-
-const ROLE_DEFAULTS: Record<WorkerRole, { rate: number; weight: number }> = {
-  TO_TRUONG: { rate: 600_000, weight: 1.35 },
-  THO_CHINH: { rate: 500_000, weight: 1.1 },
-  THO_PHU: { rate: 380_000, weight: 0.85 },
-};
 
 export const WorkersView: React.FC<WorkersViewProps> = ({
   company,
@@ -70,6 +64,10 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
   const [excelParsed, setExcelParsed] = useState<ParsedWorkersResult | null>(null);
   const [mergeDuplicates, setMergeDuplicates] = useState(true);
 
+  const industryMode = resolveIndustryMode(company);
+  const isInstall = industryMode === 'LAP_DAT';
+  const rateBounds = getDailyRateRange(industryMode);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const excelInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -98,6 +96,7 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
   };
 
   const openNewWorkerModal = () => {
+    const def = getRoleDefaults('THO_CHINH', industryMode);
     setEditingWorker({
       id: makeId('w'),
       companyId: company.id,
@@ -111,8 +110,8 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
       address: '',
       bankAccount: '',
       bankName: '',
-      baseDailyRate: 500_000,
-      weightFactor: 1.1,
+      baseDailyRate: def.rate,
+      weightFactor: def.weight,
       isActive: true,
     });
   };
@@ -196,7 +195,7 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
       if (rawRole.includes('TRUONG') || rawRole.includes('TRƯỞNG')) role = 'TO_TRUONG';
       else if (rawRole.includes('PHU') || rawRole.includes('PHỤ')) role = 'THO_PHU';
 
-      const def = ROLE_DEFAULTS[role];
+      const def = getRoleDefaults(role, industryMode);
       created.push({
         id: makeId('w'),
         companyId: company.id,
@@ -299,7 +298,7 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {r === 'ALL' ? `Tất cả (${workers.length})` : ROLE_LABELS[r]}
+                {r === 'ALL' ? `Tất cả (${workers.length})` : getRoleLabel(r, industryMode)}
               </button>
             ))}
           </div>
@@ -373,9 +372,21 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Thêm công nhân
+            {isInstall ? 'Thêm kỹ thuật viên' : 'Thêm công nhân'}
           </button>
         </div>
+      </div>
+
+      <div className="px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <span>
+          Chế độ ngành:{' '}
+          <strong className="text-slate-900">
+            {isInstall ? 'Lắp đặt thiết bị / Cơ điện / Hệ thống' : 'Xây dựng & Thi công công trình'}
+          </strong>
+        </span>
+        <span className="font-mono tabular-nums text-slate-700">
+          Khung đơn giá ngày công chuẩn: {formatVND(rateBounds.min)} đ – {formatVND(rateBounds.max)} đ/công
+        </span>
       </div>
 
       {ocrError && (
@@ -429,7 +440,7 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-900">{w.fullName}</div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        {ROLE_LABELS[w.role]} · {w.isActive ? 'Đang tham gia' : 'Tạm ngưng'}
+                        {getRoleLabel(w.role, industryMode)} · {w.isActive ? 'Đang tham gia' : 'Tạm ngưng'}
                         {w.bankAccount ? ` · STK ${w.bankAccount}` : ''}
                       </div>
                     </td>
@@ -438,7 +449,15 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
                       <div className="text-slate-500 mt-0.5">MST: {w.mstCaNhan || 'Chưa có'}</div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-xs whitespace-nowrap">
-                      <div className="text-slate-900 font-medium">{formatVND(w.baseDailyRate)} đ/công</div>
+                      <div
+                        className={`font-medium ${
+                          w.baseDailyRate < rateBounds.min || w.baseDailyRate > rateBounds.max
+                            ? 'text-amber-700'
+                            : 'text-slate-900'
+                        }`}
+                      >
+                        {formatVND(w.baseDailyRate)} đ/công
+                      </div>
                       <div className="text-slate-500 mt-0.5">Hệ số {w.weightFactor.toFixed(2)}</div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-800 whitespace-nowrap">
@@ -534,12 +553,14 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Vai trò trong tổ đội</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Vai trò trong {isInstall ? 'tổ kỹ thuật lắp đặt' : 'tổ đội'}
+                </label>
                 <select
                   value={editingWorker.role}
                   onChange={(e) => {
                     const role = e.target.value as WorkerRole;
-                    const def = ROLE_DEFAULTS[role];
+                    const def = getRoleDefaults(role, industryMode);
                     setEditingWorker({
                       ...editingWorker,
                       role,
@@ -549,9 +570,9 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
                   }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white"
                 >
-                  <option value="TO_TRUONG">Tổ trưởng</option>
-                  <option value="THO_CHINH">Thợ chính</option>
-                  <option value="THO_PHU">Thợ phụ</option>
+                  <option value="TO_TRUONG">{getRoleLabel('TO_TRUONG', industryMode)}</option>
+                  <option value="THO_CHINH">{getRoleLabel('THO_CHINH', industryMode)}</option>
+                  <option value="THO_PHU">{getRoleLabel('THO_PHU', industryMode)}</option>
                 </select>
               </div>
               <div>
@@ -898,7 +919,9 @@ export const WorkersView: React.FC<WorkersViewProps> = ({
                           <tr key={idx}>
                             <td className="py-2 px-3 font-mono font-semibold text-slate-800">{w.code}</td>
                             <td className="py-2 px-3 font-medium text-slate-900">{w.fullName}</td>
-                            <td className="py-2 px-3 text-slate-600">{ROLE_LABELS[w.role]}</td>
+                            <td className="py-2 px-3 text-slate-600">
+                              {getRoleLabel(w.role, industryMode)}
+                            </td>
                             <td className="py-2 px-3 font-mono tabular-nums">{w.cccd || '—'}</td>
                             <td className="py-2 px-3 font-mono tabular-nums">{w.mstCaNhan || '—'}</td>
                             <td className="py-2 px-3 text-right font-mono tabular-nums">{formatVND(w.baseDailyRate)}</td>

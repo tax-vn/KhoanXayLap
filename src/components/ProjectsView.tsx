@@ -17,11 +17,21 @@ import {
   WorkItemTemplate,
 } from '../types/schema';
 import { WORK_ITEM_CATEGORY_LABELS, WORK_ITEM_LIBRARY } from '../data/workItemLibrary';
+import {
+  DEFAULT_INSTALLATION_ITEMS,
+  INSTALLATION_CATEGORY_LABELS,
+} from '../data/defaultInstallationItems';
 import { allocateWorkItemsToBudget, makeId } from '../engine/deterministicEngine';
 import type { ParsedProjectsResult } from '../exporters/excelImporter';
 import { downloadBlob } from '../exporters/downloadBlob';
 import { suggestWorkItemsAI } from '../services/aiService';
 import { formatDateVN, formatVND } from '../exporters/vietnameseMoney';
+import {
+  getIndustryLabels,
+  getRoleLabel,
+  resolveAllocationStyle,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 interface ProjectsViewProps {
   company: Company;
@@ -41,6 +51,7 @@ interface ProjectsViewProps {
     projectId: string,
     templates: Array<{ name: string; unit: string; unitPrice: number }>
   ) => void;
+  onGenerateShortOrders?: (orderCount: number) => void;
 }
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
@@ -54,13 +65,25 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   onAddProjectsBulk,
   onDeleteProject,
   onApplyTemplatesToProject,
+  onGenerateShortOrders,
 }) => {
+  const industryMode = resolveIndustryMode(company);
+  const allocationStyle = resolveAllocationStyle(company);
+  const labels = getIndustryLabels(industryMode, allocationStyle);
+  const isInstall = labels.isInstallation;
+
   const [editing, setEditing] = useState<ConstructionProject | null>(null);
   const [catalogProject, setCatalogProject] = useState<ConstructionProject | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<WorkItemTemplate['category']>('PHAN_THO');
+  const [catalogLibraryTab, setCatalogLibraryTab] = useState<'LAP_DAT' | 'XAY_DUNG'>(
+    isInstall ? 'LAP_DAT' : 'XAY_DUNG'
+  );
+  const [selectedCategory, setSelectedCategory] = useState<WorkItemTemplate['category']>(
+    isInstall ? 'CO_KHI' : 'PHAN_THO'
+  );
   const [selectedTemplates, setSelectedTemplates] = useState<Array<{ name: string; unit: string; unitPrice: number }>>([]);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [shortOrderCount, setShortOrderCount] = useState(12);
 
   // Excel import for Projects + Work items
   const [showProjectExcelModal, setShowProjectExcelModal] = useState(false);
@@ -76,20 +99,27 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   const openNewProject = () => {
     const idx = projects.length + 1;
-    const code = `CT${String(idx).padStart(2, '0')}`;
+    const seq = String(idx).padStart(2, '0');
+    const code = `${labels.entityCodePrefix}${seq}`;
     const defaultLeader = workers.find((w) => w.role === 'TO_TRUONG')?.id || workers[0]?.id || '';
+    const isShort = labels.isShortOrders;
     setEditing({
       id: makeId('proj'),
       companyId: company.id,
       code,
       name: '',
       location: '',
-      contractNumber: `${String(idx).padStart(2, '0')}/${company.fiscalYear}/HĐGKNC-${code}`,
+      contractNumber:
+        isInstall && isShort
+          ? `PL${seq}/${company.fiscalYear}/HĐNT-LĐ`
+          : isInstall
+            ? `${seq}/${company.fiscalYear}/HĐGK-LĐ-${code}`
+            : `${seq}/${company.fiscalYear}/HĐGKNC-${code}`,
       contractDate: `${company.fiscalYear}-03-01`,
-      startDate: `${company.fiscalYear}-03-05`,
-      endDate: `${company.fiscalYear}-05-25`,
-      outputInvoiceDate: `${company.fiscalYear}-05-30`,
-      allocatedBudget: 250_000_000,
+      startDate: `${company.fiscalYear}-03-03`,
+      endDate: isShort ? `${company.fiscalYear}-03-07` : `${company.fiscalYear}-05-25`,
+      outputInvoiceDate: isShort ? `${company.fiscalYear}-03-08` : `${company.fiscalYear}-05-30`,
+      allocatedBudget: isShort ? 35_000_000 : 250_000_000,
       siteManager: '',
       teamLeaderId: defaultLeader,
       batches: [],
@@ -111,6 +141,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const openWorkItemPicker = (p: ConstructionProject) => {
     setCatalogProject(p);
     setAiError(null);
+    setCatalogLibraryTab(isInstall ? 'LAP_DAT' : 'XAY_DUNG');
+    setSelectedCategory(isInstall ? 'CO_KHI' : 'PHAN_THO');
     const existing = p.batches[0]?.workItems || [];
     setSelectedTemplates(
       existing.map((wi) => ({
@@ -167,7 +199,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     ? allocateWorkItemsToBudget(
         catalogProject.batches[0]?.budgetAmount || catalogProject.allocatedBudget,
         selectedTemplates,
-        0
+        0,
+        industryMode
       )
     : [];
 
@@ -234,12 +267,37 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">Danh mục Công trình & Hợp đồng Giao khoán</h2>
+          <h2 className="text-lg font-semibold text-slate-900">
+            Danh mục {labels.entityPlural} & {isInstall && labels.isShortOrders ? 'Phiếu giao việc lắp đặt' : 'Hợp đồng Giao khoán'}
+          </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Mốc ngày xuất hóa đơn đầu ra sẽ khóa cứng ngày Biên bản nghiệm thu để bảo vệ chi phí hợp lệ khi quyết toán thuế TNDN.
+            Mốc {labels.invoiceDateLabel.toLowerCase()} sẽ khóa cứng ngày Biên bản nghiệm thu để bảo vệ chi phí hợp lệ khi quyết toán thuế TNDN.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {labels.isShortOrders && onGenerateShortOrders && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-md">
+              <input
+                type="number"
+                min={8}
+                max={24}
+                disabled={isLocked}
+                value={shortOrderCount}
+                onChange={(e) =>
+                  setShortOrderCount(Math.max(8, Math.min(24, Number(e.target.value) || 12)))
+                }
+                className="w-12 px-1.5 py-1 text-xs font-mono font-semibold border border-slate-300 rounded bg-white"
+              />
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => onGenerateShortOrders(shortOrderCount)}
+                className="text-xs font-semibold text-blue-700 hover:text-blue-800 whitespace-nowrap disabled:opacity-50"
+              >
+                Tạo {shortOrderCount} đơn ngắn ngày
+              </button>
+            </div>
+          )}
           <button
             type="button"
             disabled={isLocked}
@@ -260,7 +318,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Thêm công trình mới
+            Thêm {labels.entitySingular.toLowerCase()}
           </button>
         </div>
       </div>
@@ -285,7 +343,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   </div>
                   <h3 className="mt-1 text-base font-semibold text-slate-900">{p.name}</h3>
                   <div className="mt-1 text-xs text-slate-600">
-                    Địa điểm: {p.location || '—'} · Chỉ huy trưởng: {p.siteManager || '—'} · Tổ trưởng ký HĐ:{' '}
+                    {labels.entityLocationLabel}: {p.location || '—'} · {labels.supervisorLabel}: {p.siteManager || '—'} · {labels.leaderLabel} ký:{' '}
                     <span className="font-medium text-slate-900">{leader?.fullName || 'Chưa chọn'}</span>
                   </div>
                 </div>
@@ -298,7 +356,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md disabled:opacity-50 whitespace-nowrap"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
-                    Hạng mục thi công ({uniqueItemsCount})
+                    {isInstall ? 'Hạng mục lắp đặt' : 'Hạng mục thi công'} ({uniqueItemsCount})
                   </button>
                   <button
                     type="button"
@@ -475,26 +533,30 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Tổ trưởng đại diện ký HĐ</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  {labels.leaderLabel} đại diện ký
+                </label>
                 <select
                   value={editing.teamLeaderId}
                   onChange={(e) => setEditing({ ...editing, teamLeaderId: e.target.value })}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white"
                 >
-                  <option value="">-- Chọn Tổ trưởng --</option>
+                  <option value="">-- Chọn {labels.leaderLabel} --</option>
                   {workers.map((w) => (
                     <option key={w.id} value={w.id}>
-                      {w.code} - {w.fullName} ({w.role === 'TO_TRUONG' ? 'Tổ trưởng' : 'Công nhân'})
+                      {w.code} - {w.fullName} ({getRoleLabel(w.role, industryMode)})
                     </option>
                   ))}
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Chỉ huy trưởng công trường</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  {labels.supervisorLabel}
+                </label>
                 <input
                   value={editing.siteManager}
                   onChange={(e) => setEditing({ ...editing, siteManager: e.target.value })}
-                  placeholder="Kỹ sư Trần Đức Bình"
+                  placeholder={isInstall ? 'Kỹ sư Trần Minh Quân' : 'Kỹ sư Trần Đức Bình'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-md"
                 />
               </div>
@@ -588,11 +650,53 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             )}
 
             <div className="p-6 overflow-y-auto flex-1 grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Left: Built-in Vietnamese Construction Library */}
+              {/* Left: Industry Work-Item Library (Installation & Construction) */}
               <div>
-                <div className="text-xs font-semibold text-slate-700 mb-2">Thư viện hạng mục nhân công chuẩn</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    {catalogLibraryTab === 'LAP_DAT'
+                      ? 'Thư viện Lắp đặt (bộ, cụm thiết bị, hệ thống, điểm lắp, mét dài)'
+                      : 'Thư viện Xây dựng (m2, m3, kg, điểm, md)'}
+                  </span>
+                  <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogLibraryTab('LAP_DAT');
+                        setSelectedCategory('CO_KHI');
+                      }}
+                      className={`px-2 py-0.5 rounded font-medium ${
+                        catalogLibraryTab === 'LAP_DAT'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      Lắp đặt
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatalogLibraryTab('XAY_DUNG');
+                        setSelectedCategory('PHAN_THO');
+                      }}
+                      className={`px-2 py-0.5 rounded font-medium ${
+                        catalogLibraryTab === 'XAY_DUNG'
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      Xây dựng
+                    </button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap gap-1 mb-3">
-                  {(Object.keys(WORK_ITEM_CATEGORY_LABELS) as WorkItemTemplate['category'][]).map((cat) => (
+                  {(
+                    Object.keys(
+                      catalogLibraryTab === 'LAP_DAT'
+                        ? INSTALLATION_CATEGORY_LABELS
+                        : WORK_ITEM_CATEGORY_LABELS
+                    ) as WorkItemTemplate['category'][]
+                  ).map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -603,35 +707,42 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                           : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      {WORK_ITEM_CATEGORY_LABELS[cat]}
+                      {catalogLibraryTab === 'LAP_DAT'
+                        ? INSTALLATION_CATEGORY_LABELS[cat as keyof typeof INSTALLATION_CATEGORY_LABELS]
+                        : WORK_ITEM_CATEGORY_LABELS[cat as keyof typeof WORK_ITEM_CATEGORY_LABELS]}
                     </button>
                   ))}
                 </div>
                 <div className="border border-slate-200 rounded-md divide-y divide-slate-200 max-h-80 overflow-y-auto">
-                  {WORK_ITEM_LIBRARY.filter((t) => t.category === selectedCategory).map((t) => {
-                    const checked = selectedTemplates.some((s) => s.name === t.name);
-                    return (
-                      <label
-                        key={t.id}
-                        className="flex items-start gap-2.5 p-2.5 hover:bg-slate-50 cursor-pointer text-xs"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            toggleTemplate({ name: t.name, unit: t.unit, unitPrice: t.unitPrice })
-                          }
-                          className="mt-0.5 rounded border-slate-300 text-blue-700"
-                        />
-                        <div className="flex-1">
-                          <div className="text-slate-900 font-medium">{t.name}</div>
-                          <div className="text-slate-500 font-mono mt-0.5">
-                            {formatVND(t.unitPrice)} đ / {t.unit}
+                  {(catalogLibraryTab === 'LAP_DAT'
+                    ? DEFAULT_INSTALLATION_ITEMS
+                    : WORK_ITEM_LIBRARY
+                  )
+                    .filter((t) => t.category === selectedCategory)
+                    .map((t) => {
+                      const checked = selectedTemplates.some((s) => s.name === t.name);
+                      return (
+                        <label
+                          key={t.id}
+                          className="flex items-start gap-2.5 p-2.5 hover:bg-slate-50 cursor-pointer text-xs"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              toggleTemplate({ name: t.name, unit: t.unit, unitPrice: t.unitPrice })
+                            }
+                            className="mt-0.5 rounded border-slate-300 text-blue-700"
+                          />
+                          <div className="flex-1">
+                            <div className="text-slate-900 font-medium">{t.name}</div>
+                            <div className="text-slate-500 font-mono mt-0.5">
+                              {formatVND(t.unitPrice)} đ / {t.unit}
+                            </div>
                           </div>
-                        </div>
-                      </label>
-                    );
-                  })}
+                        </label>
+                      );
+                    })}
                 </div>
               </div>
 

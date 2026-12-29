@@ -7,7 +7,9 @@ import {
   generateAuthorizationDocx,
   generateCommitment08Docx,
   generateContractLiquidationDocx,
+  generateInstallationTaskOrderDocx,
   generateLaborContractDocx,
+  generateMasterFrameworkContractDocx,
 } from './wordExporter';
 import {
   generateAnnualTaxSummaryXlsx,
@@ -19,6 +21,11 @@ import {
   getDefaultMisaOptions,
   MisaExportOptions,
 } from './misaExporter';
+import {
+  resolveAllocationStyle,
+  resolveExpenseAccount,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 function sanitizeFileSegment(input: string): string {
   return input
@@ -46,13 +53,24 @@ export async function exportFullAuditZipBundle(
   misaOptions?: MisaExportOptions
 ): Promise<{ fileName: string; fileCount: number }> {
   const zip = new JSZip();
-  const rootName = `HoSo_Khoan_${sanitizeFileSegment(company.mst)}_${company.fiscalYear}`;
-  const root = zip.folder(rootName)!;
-  const resolvedMisa = misaOptions || getDefaultMisaOptions(company.accountingStandard || 'TT133');
+  const industryMode = resolveIndustryMode(company);
+  const allocationStyle = resolveAllocationStyle(company);
+  const isInstallFrameworkMode =
+    industryMode === 'LAP_DAT' && allocationStyle === 'DON_HANG_NGAN_NGAY';
 
-  // Estimate total files to generate (includes MISA accounting Excel)
+  const rootName = `HoSo_Khoan_${industryMode === 'LAP_DAT' ? 'LapDat_' : ''}${sanitizeFileSegment(company.mst)}_${company.fiscalYear}`;
+  const root = zip.folder(rootName)!;
+  const resolvedMisa =
+    misaOptions ||
+    getDefaultMisaOptions(
+      company.accountingStandard || 'TT133',
+      resolveExpenseAccount(company)
+    );
+
+  // Estimate total files to generate (includes MISA accounting Excel & optional master framework contract)
   const batchCount = plan.projects.reduce((s, p) => s + p.batches.length, 0);
-  const totalFiles = 5 + plan.projects.length * 3 + batchCount * 2;
+  const totalFiles =
+    (isInstallFrameworkMode ? 6 : 5) + plan.projects.length * 3 + batchCount * 2;
   let completedFiles = 0;
 
   const tick = (currentFile: string) => {
@@ -82,9 +100,26 @@ export async function exportFullAuditZipBundle(
   const rosterXlsx = await generateWorkerRosterXlsx(company, workers);
   folderSummary.file(`Danh_Sach_Nhan_Su_To_Doi_${company.fiscalYear}.xlsx`, rosterXlsx);
 
-  tick(`Hach_Toan_MISA_${resolvedMisa.standard}.xlsx`);
+  tick(`Hach_Toan_MISA_${resolvedMisa.standard}_TK${resolvedMisa.expenseAccount}.xlsx`);
   const misaXlsx = await generateMisaAccountingXlsx(company, workers, plan, resolvedMisa);
-  folderSummary.file(`Hach_Toan_MISA_${resolvedMisa.standard}_${company.fiscalYear}.xlsx`, misaXlsx);
+  folderSummary.file(
+    `Hach_Toan_MISA_${resolvedMisa.standard}_TK${resolvedMisa.expenseAccount}_${company.fiscalYear}.xlsx`,
+    misaXlsx
+  );
+
+  if (isInstallFrameworkMode) {
+    tick('Hop_Dong_Nguyen_Tac_Lap_Dat.docx');
+    const frameworkDocx = await generateMasterFrameworkContractDocx(
+      company,
+      plan.projects,
+      workers,
+      plan
+    );
+    folderSummary.file(
+      `01_Hop_Dong_Nguyen_Tac_Lap_Dat_${company.fiscalYear}.docx`,
+      frameworkDocx
+    );
+  }
 
   // 2. 01_Cam_Ket_08_TNCN
   const folderCk08 = root.folder('01_Cam_Ket_08_TNCN')!;
@@ -92,8 +127,10 @@ export async function exportFullAuditZipBundle(
   const ck08Docx = await generateCommitment08Docx(company, workers, plan);
   folderCk08.file(`Cam_Ket_08_CK_TNCN_${company.fiscalYear}.docx`, ck08Docx);
 
-  // 3. 02_Cong_Trinh
-  const folderProjects = root.folder('02_Cong_Trinh')!;
+  // 3. 02_Cong_Trinh / 02_Don_Hang_Lap_Dat
+  const folderProjects = root.folder(
+    isInstallFrameworkMode ? '02_Don_Hang_Lap_Dat' : '02_Cong_Trinh'
+  )!;
   for (const proj of plan.projects) {
     const projSlug = `${sanitizeFileSegment(proj.code)}_${sanitizeFileSegment(proj.name)}`;
     const projFolder = folderProjects.folder(projSlug)!;
@@ -108,25 +145,49 @@ export async function exportFullAuditZipBundle(
     }
     const projectWorkers = workers.filter((w) => workerIdsInProj.has(w.id));
 
-    tick(`${proj.code} — Hợp đồng giao khoán (.docx)`);
-    const contractDocx = await generateLaborContractDocx(company, proj, leader, projectWorkers, plan);
-    projFolder.file(`01_Hop_Dong_Giao_Khoan_${sanitizeFileSegment(proj.code)}.docx`, contractDocx);
+    if (isInstallFrameworkMode) {
+      tick(`${proj.code} — Phụ lục / Phiếu giao việc lắp đặt (.docx)`);
+      const taskOrderDocx = await generateInstallationTaskOrderDocx(
+        company,
+        proj,
+        leader,
+        projectWorkers,
+        plan
+      );
+      projFolder.file(
+        `01_Phieu_Giao_Viec_Lap_Dat_${sanitizeFileSegment(proj.code)}.docx`,
+        taskOrderDocx
+      );
+    } else {
+      tick(
+        `${proj.code} — ${industryMode === 'LAP_DAT' ? 'Hợp đồng giao khoán lắp đặt' : 'Hợp đồng giao khoán'} (.docx)`
+      );
+      const contractDocx = await generateLaborContractDocx(company, proj, leader, projectWorkers, plan);
+      projFolder.file(`01_Hop_Dong_Giao_Khoan_${sanitizeFileSegment(proj.code)}.docx`, contractDocx);
+    }
 
     tick(`${proj.code} — Giấy ủy quyền tổ đội (.docx)`);
     const authDocx = await generateAuthorizationDocx(company, proj, leader, projectWorkers);
     projFolder.file(`02_Giay_Uy_Quyen_To_Doi_${sanitizeFileSegment(proj.code)}.docx`, authDocx);
 
-    tick(`${proj.code} — Biên bản thanh lý hợp đồng (.docx)`);
+    tick(`${proj.code} — Biên bản thanh lý (.docx)`);
     const liqDocx = await generateContractLiquidationDocx(company, proj, leader, plan);
-    projFolder.file(`04_Bien_Ban_Thanh_Ly_HD_${sanitizeFileSegment(proj.code)}.docx`, liqDocx);
+    projFolder.file(`04_Bien_Ban_Thanh_Ly_${sanitizeFileSegment(proj.code)}.docx`, liqDocx);
 
     for (const batch of proj.batches) {
       const batchCode = `Dot_${String(batch.batchNumber).padStart(2, '0')}_T${String(batch.month).padStart(2, '0')}`;
       const batchFolder = projFolder.folder(batchCode)!;
 
-      tick(`${proj.code} ${batchCode} — Biên bản nghiệm thu (.docx)`);
+      tick(
+        `${proj.code} ${batchCode} — ${industryMode === 'LAP_DAT' ? 'BB Nghiệm thu lắp đặt & chạy thử' : 'Biên bản nghiệm thu'} (.docx)`
+      );
       const accDocx = await generateAcceptanceReportDocx(company, proj, batch, leader);
-      batchFolder.file(`03_Bien_Ban_Nghiem_Thu_${batchCode}.docx`, accDocx);
+      batchFolder.file(
+        industryMode === 'LAP_DAT'
+          ? `03_BB_Nghiem_Thu_Lap_Dat_Chay_Thu_${batchCode}.docx`
+          : `03_Bien_Ban_Nghiem_Thu_${batchCode}.docx`,
+        accDocx
+      );
 
       tick(`${proj.code} ${batchCode} — Chấm công & Thanh toán (.xlsx)`);
       const batchXlsx = await generateBatchAttendanceAndPayrollXlsx(company, proj, batch, workers, plan);

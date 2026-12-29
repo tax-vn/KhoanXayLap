@@ -6,6 +6,11 @@ export const WORK_ITEM_CATEGORY_LABELS: Record<WorkItemTemplate['category'], str
   MEP: 'Điện nước (MEP)',
   HA_TANG: 'Hạ tầng & San lấp',
   CAI_TAO: 'Cải tạo & Phá dỡ',
+  CO_KHI: 'Lắp đặt cơ khí & Máy móc',
+  TU_DIEN: 'Đấu nối tủ điện & Điều khiển',
+  DAY_ONG: 'Đi dây, cáp & Đường ống',
+  CHAY_THU: 'Căn chỉnh & Vận hành chạy thử',
+  BAO_TRI: 'Bảo trì & Hiệu chuẩn sau lắp đặt',
 };
 
 export const WORK_ITEM_LIBRARY: WorkItemTemplate[] = [

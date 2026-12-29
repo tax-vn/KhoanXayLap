@@ -2,6 +2,9 @@ export type WorkerRole = 'TO_TRUONG' | 'THO_CHINH' | 'THO_PHU';
 export type TaxMethod = 'KHAU_TRU_10' | 'CAM_KET_08';
 export type PaymentMethod = 'CHUYEN_KHOAN_CA_NHAN' | 'CHUYEN_KHOAN_TO_TRUONG' | 'TIEN_MAT';
 export type AccountingStandard = 'TT133' | 'TT99';
+export type IndustryMode = 'XAY_DUNG' | 'LAP_DAT';
+export type AllocationStyle = 'CONG_TRINH_DAI_NGAY' | 'DON_HANG_NGAN_NGAY';
+export type ExpenseAccount = '154' | '641';
 
 export interface Company {
   id: string;
@@ -15,6 +18,9 @@ export interface Company {
   fiscalYear: number; // VD: 2026
   pitDeductionAnnual: number; // Mặc định 186000000 cho 2026 (có thể chỉnh thành 132000000 cho năm cũ)
   accountingStandard?: AccountingStandard; // Mặc định: TT133 (SME) hoặc TT99 (thay thế TT200 từ 2026)
+  industryMode?: IndustryMode; // Mặc định: XAY_DUNG | LAP_DAT (Lắp đặt thiết bị / Cơ điện / Hệ thống)
+  allocationStyle?: AllocationStyle; // CONG_TRINH_DAI_NGAY (3-4 dự án) | DON_HANG_NGAN_NGAY (8-24 đơn hàng ngắn ngày)
+  expenseAccount?: ExpenseAccount; // TK 154 (SXKD dở dang) | TK 641 (Chi phí bán hàng — lắp đặt kèm bán thiết bị)
 }
 
 export interface Worker {
@@ -124,7 +130,17 @@ export interface WorkspaceStore {
 
 export interface WorkItemTemplate {
   id: string;
-  category: 'PHAN_THO' | 'HOAN_THIEN' | 'MEP' | 'HA_TANG' | 'CAI_TAO';
+  category:
+    | 'PHAN_THO'
+    | 'HOAN_THIEN'
+    | 'MEP'
+    | 'HA_TANG'
+    | 'CAI_TAO'
+    | 'CO_KHI'
+    | 'TU_DIEN'
+    | 'DAY_ONG'
+    | 'CHAY_THU'
+    | 'BAO_TRI';
   name: string;
   unit: string;
   unitPrice: number;

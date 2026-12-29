@@ -1,13 +1,31 @@
 import {
   AccountingStandard,
   Company,
+  ExpenseAccount,
   FiscalPlanSnapshot,
   Worker,
 } from '../types/schema';
 import { formatDateVN } from '../exporters/vietnameseMoney';
+import { resolveExpenseAccount, resolveIndustryMode } from '../utils/industryTerminology';
 
 export type MisaDetailMode = 'BY_WORKER' | 'BY_LEADER';
 export type MisaPayableAccount = '334' | '3348' | '3341' | '331' | '3388';
+
+export const MISA_EXPENSE_ACCOUNT_META: Record<
+  ExpenseAccount,
+  { name: string; shortLabel: string; note: string }
+> = {
+  '154': {
+    name: 'Chi phí SXKD dở dang — Dịch vụ lắp đặt / xây lắp',
+    shortLabel: 'TK 154 — Chi phí SXKD dở dang (Dịch vụ lắp đặt / xây lắp)',
+    note: 'Tập hợp giá thành nhân công theo từng công trình/đơn hàng dịch vụ (TT 133: Nợ 154; TT 99: Nợ 622 rồi kết chuyển Nợ 154 / Có 622).',
+  },
+  '641': {
+    name: 'Chi phí bán hàng — Lắp đặt đi kèm bán thiết bị/hàng hóa',
+    shortLabel: 'TK 641 — Chi phí bán hàng (Lắp đặt kèm bán thiết bị)',
+    note: 'Ghi nhận thẳng vào Chi phí bán hàng (Nợ 641 / Có TK phải trả) khi nhân công lắp đặt phục vụ bán máy móc, thiết bị, hàng hóa.',
+  },
+};
 
 export const MISA_PAYABLE_ACCOUNT_META: Record<
   MisaPayableAccount,
@@ -42,9 +60,10 @@ export const MISA_PAYABLE_ACCOUNT_META: Record<
 
 export interface MisaExportOptions {
   standard: AccountingStandard;
+  expenseAccount: ExpenseAccount; // '154' (SXKD dở dang) | '641' (Chi phí bán hàng — lắp đặt kèm bán thiết bị)
   payableAccount: MisaPayableAccount;
   detailMode: MisaDetailMode;
-  includeClosingEntryTT99: boolean; // Nợ 154 / Có 622 cuối mỗi đợt theo TT 99/2025
+  includeClosingEntryTT99: boolean; // Nợ 154 / Có 622 cuối mỗi đợt theo TT 99/2025 (khi chọn TK 154)
   costItemCode: string; // Mặc định: NCTT
 }
 
@@ -75,7 +94,8 @@ export interface MisaPreviewSummary {
   paymentRows: MisaJournalRow[];
   paymentVoucherType: 'PC' | 'UNC';
   cashAccount: '1111' | '1121';
-  costDebitAccount: '154' | '622';
+  costDebitAccount: '154' | '622' | '641';
+  expenseAccount: ExpenseAccount;
   payableAccount: string;
   totalCost: number;
   totalTax: number;
@@ -83,9 +103,13 @@ export interface MisaPreviewSummary {
   totalClosing: number;
 }
 
-export function getDefaultMisaOptions(standard: AccountingStandard = 'TT133'): MisaExportOptions {
+export function getDefaultMisaOptions(
+  standard: AccountingStandard = 'TT133',
+  expenseAccount: ExpenseAccount = '154'
+): MisaExportOptions {
   return {
     standard,
+    expenseAccount,
     payableAccount: standard === 'TT133' ? '334' : '3348',
     detailMode: 'BY_WORKER',
     includeClosingEntryTT99: true,
@@ -106,11 +130,20 @@ export function buildMisaJournalEntries(
   const workerMap = new Map(workers.map((w) => [w.id, w]));
   const isCash = plan.paymentMethod === 'TIEN_MAT';
   const isPayToLeader = plan.paymentMethod === 'CHUYEN_KHOAN_TO_TRUONG';
+  const isInstall = resolveIndustryMode(company) === 'LAP_DAT';
+  const expenseAccount: ExpenseAccount = options.expenseAccount || resolveExpenseAccount(company);
   const paymentVoucherType: 'PC' | 'UNC' = isCash ? 'PC' : 'UNC';
   const cashAccount: '1111' | '1121' = isCash ? '1111' : '1121';
-  const costDebitAccount: '154' | '622' = options.standard === 'TT99' ? '622' : '154';
+  const costDebitAccount: '154' | '622' | '641' =
+    expenseAccount === '641'
+      ? '641'
+      : options.standard === 'TT99'
+        ? '622'
+        : '154';
   const payable = options.payableAccount;
   const costItemCode = options.costItemCode.trim() || 'NCTT';
+  const laborLabel = isInstall ? 'nhân công lắp đặt' : 'nhân công khoán';
+  const leaderRoleLabel = isInstall ? 'Tổ trưởng KT' : 'Tổ trưởng';
 
   const nvkRows: MisaJournalRow[] = [];
   const paymentRows: MisaJournalRow[] = [];
@@ -126,7 +159,7 @@ export function buildMisaJournalEntries(
   for (const proj of plan.projects) {
     const leader = workerMap.get(proj.teamLeaderId);
     const leaderCode = leader?.code || 'TT_DOI';
-    const leaderName = leader?.fullName || 'Tổ trưởng nhận khoán';
+    const leaderName = leader?.fullName || `${leaderRoleLabel} nhận khoán`;
     const leaderAddress = leader?.address || proj.location || '';
     const leaderBankAcc = leader?.bankAccount || '';
     const leaderBankName = leader?.bankName || '';
@@ -142,8 +175,8 @@ export function buildMisaJournalEntries(
       const nvkNo = `NVK${String(nvkSeq).padStart(3, '0')}-${proj.code}`;
       const payPrefix = isCash ? 'PC' : 'UNC';
       const payNo = `${payPrefix}${String(paySeq).padStart(3, '0')}-${proj.code}`;
-      const nvkHeaderDesc = `Hạch toán chi phí nhân công khoán ${proj.code} ${batchTag} theo HĐ ${proj.contractNumber}`;
-      const payHeaderDesc = `${isCash ? 'Chi tiền mặt' : 'Chuyển khoản'} thanh toán tiền khoán nhân công ${proj.code} ${batchTag}`;
+      const nvkHeaderDesc = `Hạch toán chi phí ${laborLabel} ${proj.code} ${batchTag} theo HĐ ${proj.contractNumber}`;
+      const payHeaderDesc = `${isCash ? 'Chi tiền mặt' : 'Chuyển khoản'} thanh toán tiền ${laborLabel} ${proj.code} ${batchTag}`;
 
       if (options.detailMode === 'BY_WORKER') {
         for (const alloc of batch.workerAllocations) {
@@ -331,7 +364,11 @@ export function buildMisaJournalEntries(
         }
       }
 
-      if (options.standard === 'TT99' && options.includeClosingEntryTT99) {
+      if (
+        expenseAccount === '154' &&
+        options.standard === 'TT99' &&
+        options.includeClosingEntryTT99
+      ) {
         const kcNo = `KC${String(nvkSeq).padStart(3, '0')}-${proj.code}`;
         nvkRows.push({
           voucherType: 'NVK',
@@ -365,6 +402,7 @@ export function buildMisaJournalEntries(
     paymentVoucherType,
     cashAccount,
     costDebitAccount,
+    expenseAccount,
     payableAccount: payable,
     totalCost,
     totalTax,

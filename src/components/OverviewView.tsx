@@ -8,20 +8,30 @@ import {
   Unlock,
 } from 'lucide-react';
 import {
+  AllocationStyle,
   Company,
   FiscalPlanSnapshot,
+  IndustryMode,
   PaymentMethod,
   TaxMethod,
   Worker,
 } from '../types/schema';
 import { AutoDistributeOptions } from '../engine/deterministicEngine';
 import { formatDateVN, formatVND } from '../exporters/vietnameseMoney';
+import {
+  getDailyRateRange,
+  getIndustryLabels,
+  resolveAllocationStyle,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 interface OverviewViewProps {
   company: Company;
   workers: Worker[];
   plan: FiscalPlanSnapshot;
+  onUpdateCompanyConfig: (patch: Partial<Company>) => void;
   onUpdatePlanConfig: (patch: Partial<FiscalPlanSnapshot>) => void;
+  onGenerateShortOrders: (orderCount: number) => void;
   onRunDistribute: (options: AutoDistributeOptions) => void;
   onToggleLock: () => void;
   onNavigate: (tab: 'projects' | 'distribution' | 'risks' | 'export') => void;
@@ -31,7 +41,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   company,
   workers,
   plan,
+  onUpdateCompanyConfig,
   onUpdatePlanConfig,
+  onGenerateShortOrders,
   onRunDistribute,
   onToggleLock,
   onNavigate,
@@ -39,6 +51,12 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [bhxhSafeMode, setBhxhSafeMode] = useState(true);
   const [respectAnnualPitCap, setRespectAnnualPitCap] = useState(true);
   const [preserveProjectBudgets, setPreserveProjectBudgets] = useState(false);
+  const [shortOrderCount, setShortOrderCount] = useState(12);
+
+  const industryMode: IndustryMode = resolveIndustryMode(company);
+  const allocationStyle: AllocationStyle = resolveAllocationStyle(company);
+  const labels = getIndustryLabels(industryMode, allocationStyle);
+  const rateBounds = getDailyRateRange(industryMode);
 
   const metrics = useMemo(() => {
     const totalAllocated = plan.projects.reduce((s, p) => s + p.allocatedBudget, 0);
@@ -97,7 +115,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <span className="text-xs font-sans font-normal text-slate-500 ml-1">đ</span>
           </div>
           <div className="mt-1.5 text-xs text-slate-500">
-            {plan.projects.length} công trình · {metrics.totalBatches} đợt nghiệm thu
+            {plan.projects.length} {labels.entityPlural.toLowerCase()} · {metrics.totalBatches} đợt nghiệm thu
           </div>
         </div>
 
@@ -180,6 +198,105 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </div>
 
             <div className="mt-5 space-y-4">
+              {/* Step 1: Quick Multi-Industry & Allocation Style Selector */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800">
+                    Bước 1 · Ngành nghề & Kiểu phân bổ
+                  </span>
+                  <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                    Khung công: {formatVND(rateBounds.min)}–{formatVND(rateBounds.max)} đ
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-md text-xs">
+                  <button
+                    type="button"
+                    disabled={plan.isLocked}
+                    onClick={() => onUpdateCompanyConfig({ industryMode: 'XAY_DUNG' })}
+                    className={`py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      industryMode === 'XAY_DUNG'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Xây dựng
+                  </button>
+                  <button
+                    type="button"
+                    disabled={plan.isLocked}
+                    onClick={() => onUpdateCompanyConfig({ industryMode: 'LAP_DAT' })}
+                    className={`py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      industryMode === 'LAP_DAT'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Lắp đặt thiết bị / Cơ điện
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-md text-xs">
+                  <button
+                    type="button"
+                    disabled={plan.isLocked}
+                    onClick={() =>
+                      onUpdateCompanyConfig({ allocationStyle: 'CONG_TRINH_DAI_NGAY' })
+                    }
+                    className={`py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      allocationStyle === 'CONG_TRINH_DAI_NGAY'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Công trình dài ngày (3–4 DA)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={plan.isLocked}
+                    onClick={() =>
+                      onUpdateCompanyConfig({ allocationStyle: 'DON_HANG_NGAN_NGAY' })
+                    }
+                    className={`py-1.5 px-2 font-medium rounded transition-colors whitespace-nowrap disabled:opacity-50 ${
+                      allocationStyle === 'DON_HANG_NGAN_NGAY'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Đơn hàng ngắn ngày (8–24 ĐH)
+                  </button>
+                </div>
+
+                {allocationStyle === 'DON_HANG_NGAN_NGAY' && (
+                  <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-slate-700">
+                      <label htmlFor="short-order-count" className="font-medium whitespace-nowrap">
+                        Số đơn hàng/năm:
+                      </label>
+                      <input
+                        id="short-order-count"
+                        type="number"
+                        min={8}
+                        max={24}
+                        disabled={plan.isLocked}
+                        value={shortOrderCount}
+                        onChange={(e) =>
+                          setShortOrderCount(Math.max(8, Math.min(24, Number(e.target.value) || 12)))
+                        }
+                        className="w-16 px-2 py-1 text-xs font-mono font-semibold border border-slate-300 rounded bg-white text-slate-900"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={plan.isLocked}
+                      onClick={() => onGenerateShortOrders(shortOrderCount)}
+                      className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-300 hover:bg-blue-50 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
+                    >
+                      Khởi tạo {shortOrderCount} đơn ngắn ngày (2–7 công)
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Mục tiêu tổng chi phí khoán nhân công cả năm (VNĐ)
@@ -228,7 +345,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     }
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 disabled:bg-slate-100"
                   >
-                    <option value="CHUYEN_KHOAN_TO_TRUONG">Chuyển khoản Tổ trưởng (có GUQ)</option>
+                    <option value="CHUYEN_KHOAN_TO_TRUONG">
+                      Chuyển khoản {labels.leaderLabel} (có GUQ)
+                    </option>
                     <option value="CHUYEN_KHOAN_CA_NHAN">Chuyển khoản từng cá nhân</option>
                     <option value="TIEN_MAT">Tiền mặt tại quỹ</option>
                   </select>
@@ -283,7 +402,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
           <div className="mt-6 pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
             <div className="text-xs text-slate-500">
-              {workers.filter((w) => w.isActive).length} công nhân sẵn sàng
+              {workers.filter((w) => w.isActive).length}{' '}
+              {labels.isInstallation ? 'kỹ thuật viên' : 'công nhân'} sẵn sàng
             </div>
             <button
               type="button"
@@ -365,9 +485,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Tổng hợp Công trình & Đối chiếu Quỹ khoán</h2>
+            <h2 className="text-base font-semibold text-slate-900">
+              Tổng hợp {labels.entityPlural} & Đối chiếu Quỹ khoán
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Kiểm soát mốc ngày xuất hóa đơn đầu ra và đối chiếu tổng giá trị các đợt nghiệm thu
+              Kiểm soát mốc {labels.invoiceDateLabel.toLowerCase()} và đối chiếu tổng giá trị các đợt nghiệm thu
             </p>
           </div>
           <button
@@ -375,7 +497,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             onClick={() => onNavigate('projects')}
             className="text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline whitespace-nowrap"
           >
-            Quản lý công trình →
+            Quản lý {labels.entityPlural.toLowerCase()} →
           </button>
         </div>
 
@@ -383,9 +505,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">Mã CT</th>
-                <th className="py-3 px-4">Tên công trình & Số HĐ</th>
-                <th className="py-3 px-4">Tiến độ thi công</th>
+                <th className="py-3 px-4">{labels.entityCodeLabel}</th>
+                <th className="py-3 px-4">Tên {labels.entitySingular.toLowerCase()} & Số HĐ/PL</th>
+                <th className="py-3 px-4">Thời gian thực hiện</th>
                 <th className="py-3 px-4">Hóa đơn đầu ra</th>
                 <th className="py-3 px-4 text-center">Số đợt</th>
                 <th className="py-3 px-4 text-right">Quỹ phân bổ (đ)</th>
@@ -408,7 +530,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     <td className="py-3 px-4">
                       <div className="font-medium text-slate-900">{p.name}</div>
                       <div className="text-xs text-slate-500 mt-0.5">
-                        HĐ {p.contractNumber} · CHT: {p.siteManager}
+                        HĐ/PL {p.contractNumber} · {labels.supervisorShort}: {p.siteManager}
                       </div>
                     </td>
                     <td className="py-3 px-4 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">

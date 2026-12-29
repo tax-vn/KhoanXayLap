@@ -14,9 +14,12 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AccountingStandard,
+  AllocationStyle,
   Company,
   ConstructionProject,
+  ExpenseAccount,
   FiscalPlanSnapshot,
+  IndustryMode,
   PaymentMethod,
   ProjectBatch,
   TaxMethod,
@@ -62,6 +65,18 @@ function clampInt(val: unknown, min: number, max: number, fallback: number): num
 
 function sanitizeAccountingStandard(val: unknown): AccountingStandard {
   return val === 'TT99' ? 'TT99' : 'TT133';
+}
+
+function sanitizeIndustryMode(val: unknown): IndustryMode {
+  return val === 'LAP_DAT' ? 'LAP_DAT' : 'XAY_DUNG';
+}
+
+function sanitizeAllocationStyle(val: unknown): AllocationStyle {
+  return val === 'DON_HANG_NGAN_NGAY' ? 'DON_HANG_NGAN_NGAY' : 'CONG_TRINH_DAI_NGAY';
+}
+
+function sanitizeExpenseAccount(val: unknown): ExpenseAccount {
+  return val === '641' ? '641' : '154';
 }
 
 function sanitizeTaxMethod(val: unknown): TaxMethod {
@@ -138,6 +153,9 @@ function buildCompanyPayload(
     fiscalYear: clampInt(company.fiscalYear, 2020, 2099, 2026),
     pitDeductionAnnual: clampNumber(company.pitDeductionAnnual, 0, 10_000_000_000, 186_000_000),
     accountingStandard: sanitizeAccountingStandard(company.accountingStandard),
+    industryMode: sanitizeIndustryMode(company.industryMode),
+    allocationStyle: sanitizeAllocationStyle(company.allocationStyle),
+    expenseAccount: sanitizeExpenseAccount(company.expenseAccount),
     planId: sanitizeId(plan?.id || `plan_${safeCompanyId}`, `plan_${safeCompanyId}`),
     targetAnnualBudget: clampNumber(plan?.targetAnnualBudget, 0, 1_000_000_000_000, 500_000_000),
     defaultTaxMethod: sanitizeTaxMethod(plan?.defaultTaxMethod),
@@ -273,6 +291,9 @@ export async function loadCloudWorkspace(
       fiscalYear: Number(c.fiscalYear || 2026),
       pitDeductionAnnual: Number(c.pitDeductionAnnual ?? 186_000_000),
       accountingStandard: sanitizeAccountingStandard(c.accountingStandard),
+      industryMode: sanitizeIndustryMode(c.industryMode),
+      allocationStyle: sanitizeAllocationStyle(c.allocationStyle),
+      expenseAccount: sanitizeExpenseAccount(c.expenseAccount),
     };
     companies.push(company);
 
@@ -493,6 +514,9 @@ export async function syncWorkspaceToCloud(
       await updateDoc(compRef, {
         isLocked: false,
         lockedAt: '',
+        industryMode: mutableCompanyFields.industryMode,
+        allocationStyle: mutableCompanyFields.allocationStyle,
+        expenseAccount: mutableCompanyFields.expenseAccount,
         updatedAt: serverTimestamp(),
       });
     }
@@ -506,6 +530,9 @@ export async function syncWorkspaceToCloud(
         bankAccount: mutableCompanyFields.bankAccount,
         bankName: mutableCompanyFields.bankName,
         accountingStandard: mutableCompanyFields.accountingStandard,
+        industryMode: mutableCompanyFields.industryMode,
+        allocationStyle: mutableCompanyFields.allocationStyle,
+        expenseAccount: mutableCompanyFields.expenseAccount,
         updatedAt: serverTimestamp(),
       });
     } else {

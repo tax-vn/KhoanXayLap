@@ -2,6 +2,7 @@ import {
   Company,
   ConstructionProject,
   FiscalPlanSnapshot,
+  IndustryMode,
   ProjectBatch,
   RiskAlert,
   TaxMethod,
@@ -11,6 +12,16 @@ import {
   WorkItemTemplate,
 } from '../types/schema';
 import { WORK_ITEM_LIBRARY } from '../data/workItemLibrary';
+import {
+  DEFAULT_INSTALLATION_ITEMS,
+  InstallationWorkCategory,
+} from '../data/defaultInstallationItems';
+import {
+  getDailyRateRange,
+  getIndustryLabels,
+  resolveAllocationStyle,
+  resolveIndustryMode,
+} from '../utils/industryTerminology';
 
 /**
  * Deterministic ID helper
@@ -149,7 +160,8 @@ export function calculateWorkerTax(grossAmount: number, taxMethod: TaxMethod): {
 export function allocateWorkItemsToBudget(
   batchBudget: number,
   seedItems?: Array<{ name: string; unit: string; unitPrice: number }>,
-  batchIndex = 0
+  batchIndex = 0,
+  industryMode: IndustryMode = 'XAY_DUNG'
 ): WorkItem[] {
   const cleanBudget = Math.round(batchBudget);
   if (cleanBudget <= 0) return [];
@@ -157,6 +169,14 @@ export function allocateWorkItemsToBudget(
   let templates: Array<{ name: string; unit: string; unitPrice: number }>;
   if (seedItems && seedItems.length > 0) {
     templates = seedItems;
+  } else if (industryMode === 'LAP_DAT') {
+    const groups: InstallationWorkCategory[] = ['CO_KHI', 'TU_DIEN', 'DAY_ONG', 'CHAY_THU', 'BAO_TRI'];
+    const cat = groups[batchIndex % groups.length];
+    const nextCat = groups[(batchIndex + 3) % groups.length];
+    const primaryPool = DEFAULT_INSTALLATION_ITEMS.filter((t) => t.category === cat);
+    const secondaryPool = DEFAULT_INSTALLATION_ITEMS.filter((t) => t.category === nextCat);
+    const combined = [...primaryPool.slice(0, 2), ...secondaryPool.slice(0, 2)];
+    templates = combined.length > 0 ? combined : DEFAULT_INSTALLATION_ITEMS.slice(0, 3);
   } else {
     // Rotate realistic subsets of construction work items by batch index
     const groups: WorkItemTemplate['category'][] = ['PHAN_THO', 'HOAN_THIEN', 'MEP', 'HA_TANG'];
@@ -370,6 +390,152 @@ export function buildProjectBatchesTimeline(
   });
 }
 
+const SHORT_INSTALLATION_ORDER_TEMPLATES = [
+  {
+    name: 'Lắp đặt cụm máy nén khí, bình tích áp & tuyến ống khí nén nhà xưởng',
+    location: 'KCN VSIP I, Thuận An, Bình Dương',
+    categories: ['CO_KHI', 'DAY_ONG', 'CHAY_THU'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Lắp đặt, đấu nối tủ điện phân phối MSB & hệ thống cáp động lực',
+    location: 'KCN Tân Bình, Quận Tân Phú, TP. Hồ Chí Minh',
+    categories: ['TU_DIEN', 'DAY_ONG', 'CHAY_THU'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Lắp đặt cụm điều hòa trung tâm Chiller / AHU & căn chỉnh chạy thử',
+    location: 'Tòa nhà văn phòng Khu đô thị Sala, TP. Thủ Đức',
+    categories: ['CO_KHI', 'DAY_ONG', 'CHAY_THU'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Lắp đặt dây chuyền băng tải cơ khí, biến tần & tủ điều khiển PLC',
+    location: 'KCN Long Hậu, Cần Giuộc, Long An',
+    categories: ['CO_KHI', 'TU_DIEN', 'CHAY_THU'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Lắp đặt hệ thống bơm công nghiệp, van điều khiển & cảm biến áp suất',
+    location: 'KCN Amata, Biên Hòa, Đồng Nai',
+    categories: ['CO_KHI', 'TU_DIEN', 'BAO_TRI'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Thi công thang máng cáp, kéo cáp điều khiển & đấu nối điểm thiết bị',
+    location: 'KCN Hiệp Phước, Nhà Bè, TP. Hồ Chí Minh',
+    categories: ['DAY_ONG', 'TU_DIEN', 'CHAY_THU'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Lắp đặt hệ thống tủ điện điều khiển chiếu sáng, tiếp địa & đo kiểm',
+    location: 'Nhà máy thực phẩm KCN Mỹ Phước 3, Bến Cát, Bình Dương',
+    categories: ['TU_DIEN', 'CHAY_THU', 'BAO_TRI'] as InstallationWorkCategory[],
+  },
+  {
+    name: 'Lắp đặt bệ máy, cân bằng đồng tâm cụm thiết bị sản xuất & bàn giao',
+    location: 'KCN Nhơn Trạch 2, Nhơn Trạch, Đồng Nai',
+    categories: ['CO_KHI', 'CHAY_THU', 'BAO_TRI'] as InstallationWorkCategory[],
+  },
+];
+
+/**
+ * Generates 8..24 short-term installation orders (each 2..7 workdays) spread cleanly across the fiscal year
+ * along output delivery/invoice dates, with exact 100% budget reconciliation and zero initial overlap.
+ */
+export function generateShortInstallationOrders(
+  company: Company,
+  workers: Worker[],
+  targetAnnualBudget: number,
+  orderCount = 12,
+  defaultSupervisor = 'Kỹ sư Trần Minh Quân'
+): ConstructionProject[] {
+  const count = Math.max(8, Math.min(24, Math.round(orderCount)));
+  const year = company.fiscalYear || 2026;
+  const activeWorkers = workers.filter((w) => w.isActive);
+  const leader =
+    activeWorkers.find((w) => w.role === 'TO_TRUONG') ||
+    activeWorkers[0] ||
+    workers[0];
+
+  // Spread orders evenly from Jan 12 to Dec 18 (~340 calendar days)
+  const yearStart = `${year}-01-12`;
+  const spanDays = 338;
+  const stepDays = Math.max(9, Math.floor(spanDays / count));
+  const durationCycle = [4, 5, 3, 6, 4, 5, 7, 3, 5, 4, 6, 3, 5, 4, 3, 6, 4, 5, 3, 4, 5, 6, 3, 4];
+
+  // Natural deterministic weights so order values vary realistically yet sum exactly to targetAnnualBudget
+  const weights = Array.from({ length: count }, (_, idx) => {
+    const dur = durationCycle[idx % durationCycle.length];
+    return dur * (0.9 + ((idx * 7) % 5) * 0.08);
+  });
+  const budgets = distributeExactInteger(targetAnnualBudget, weights, 100_000);
+
+  const projects: ConstructionProject[] = [];
+  for (let i = 0; i < count; i++) {
+    const tpl = SHORT_INSTALLATION_ORDER_TEMPLATES[i % SHORT_INSTALLATION_ORDER_TEMPLATES.length];
+    const startOffset = Math.min(330, i * stepDays + (i % 2));
+    const startDate = addDays(yearStart, startOffset);
+    const workSpan = Math.min(7, Math.max(2, durationCycle[i % durationCycle.length]));
+    // Calendar span ~ workSpan days (capped inside fiscal year)
+    const rawEnd = addDays(startDate, workSpan);
+    const maxYearEnd = `${year}-12-26`;
+    const endDate = rawEnd > maxYearEnd ? maxYearEnd : rawEnd;
+    const rawInv = addDays(endDate, 1);
+    const maxInvEnd = `${year}-12-29`;
+    const outputInvoiceDate = rawInv > maxInvEnd ? maxInvEnd : rawInv;
+    const rawContract = addDays(startDate, -2);
+    const minContract = `${year}-01-02`;
+    const contractDate = rawContract < minContract ? minContract : rawContract;
+
+    const seq = String(i + 1).padStart(2, '0');
+    const code = `DH${seq}`;
+    const cycleNum = Math.floor(i / SHORT_INSTALLATION_ORDER_TEMPLATES.length) + 1;
+    const nameSuffix = cycleNum > 1 ? ` (Đợt giao #${seq})` : '';
+
+    // Pre-seed relevant installation work items
+    const seedItems = tpl.categories
+      .map((cat) => DEFAULT_INSTALLATION_ITEMS.find((it) => it.category === cat))
+      .filter((it): it is WorkItemTemplate => Boolean(it));
+
+    const batchBudget = budgets[i];
+    const workItems = allocateWorkItemsToBudget(batchBudget, seedItems, i, 'LAP_DAT');
+
+    const projectId = makeId('proj');
+    const month = getMonthFromISO(endDate);
+
+    projects.push({
+      id: projectId,
+      companyId: company.id,
+      code,
+      name: `${tpl.name}${nameSuffix}`,
+      location: tpl.location,
+      contractNumber: `PL${seq}/${year}/HĐNT-LĐ`,
+      contractDate,
+      startDate,
+      endDate,
+      outputInvoiceDate,
+      allocatedBudget: batchBudget,
+      siteManager: defaultSupervisor,
+      teamLeaderId: leader?.id || '',
+      batches: [
+        {
+          id: makeId('batch'),
+          projectId,
+          batchNumber: 1,
+          month,
+          startDate,
+          endDate,
+          acceptanceDate: endDate,
+          paymentDate: addDays(endDate, 2),
+          description: `Nghiệm thu lắp đặt, chạy thử & bàn giao ${code} (Tháng ${String(month).padStart(2, '0')}/${year})`,
+          budgetAmount: batchBudget,
+          taxAmount: 0,
+          netAmount: batchBudget,
+          workItems,
+          workerAllocations: [],
+        },
+      ],
+    });
+  }
+
+  return projects;
+}
+
 export interface AutoDistributeOptions {
   preserveProjectBudgets?: boolean;
   maxWorkDaysPerMonthPerWorker?: number; // default 24 (safe under 26, or <= 13 for BHXH strict mode)
@@ -510,28 +676,40 @@ export function runDeterministicDistribution(
         return usedA - usedB;
       });
 
+      const industryMode = resolveIndustryMode(company);
+      const rateBounds = getDailyRateRange(industryMode);
+      const isShortBatch = candidateDates.length <= 7;
+
       // Estimate how many worker-days are needed for this batchBudget
       const avgDaily =
-        activeWorkers.reduce((s, w) => s + w.baseDailyRate, 0) / activeWorkers.length || 480_000;
+        activeWorkers.reduce((s, w) => s + w.baseDailyRate, 0) / activeWorkers.length ||
+        (industryMode === 'LAP_DAT' ? 600_000 : 480_000);
       const idealTotalManDays = Math.max(
-        rankedWorkers.length,
-        Math.round(batchBudget / (avgDaily * 1.15))
+        isShortBatch ? 2 : rankedWorkers.length,
+        Math.round(batchBudget / (avgDaily * 1.1))
       );
 
-      // Select team size appropriate for batch budget (at least 3 or all available workers)
+      // Select team size appropriate for batch budget (short installation orders allow 2..N techs)
+      const minTeamSize = Math.min(rankedWorkers.length, isShortBatch ? 2 : 3);
       const desiredTeamSize = Math.min(
         rankedWorkers.length,
-        Math.max(3, Math.min(rankedWorkers.length, Math.ceil(idealTotalManDays / Math.min(12, Math.max(5, candidateDates.length)))))
+        Math.max(
+          minTeamSize,
+          Math.min(
+            rankedWorkers.length,
+            Math.ceil(idealTotalManDays / Math.min(12, Math.max(isShortBatch ? 2 : 5, candidateDates.length)))
+          )
+        )
       );
 
       // Filter workers who actually have available non-overlapping dates in this batch
       const selectedAllocSeed: Array<{ worker: Worker; dates: string[] }> = [];
 
       for (const worker of rankedWorkers) {
-        if (selectedAllocSeed.length >= desiredTeamSize && selectedAllocSeed.length >= 3) {
-          // Check if we already have enough capacity for realistic daily rate
+        if (selectedAllocSeed.length >= desiredTeamSize && selectedAllocSeed.length >= minTeamSize) {
+          // Check if we already have enough capacity to keep effective daily rate inside industry ceiling
           const currentCapacity = selectedAllocSeed.reduce(
-            (s, x) => s + x.dates.length * x.worker.baseDailyRate * 1.65,
+            (s, x) => s + x.dates.length * Math.min(rateBounds.max * 0.95, x.worker.baseDailyRate * 1.35),
             0
           );
           if (currentCapacity >= batchBudget) break;
@@ -543,7 +721,7 @@ export function runDeterministicDistribution(
           options.respectAnnualPitCap &&
           plan.defaultTaxMethod === 'CAM_KET_08' &&
           currentAnnual > company.pitDeductionAnnual * 0.92 &&
-          selectedAllocSeed.length >= 3
+          selectedAllocSeed.length >= minTeamSize
         ) {
           continue;
         }
@@ -560,7 +738,12 @@ export function runDeterministicDistribution(
         // Pick realistic number of days for this worker in this batch (respecting monthly cap)
         const targetDaysForWorker = Math.min(
           freeDates.length,
-          options.bhxhSafeMode ? 12 : Math.min(maxDaysPerMonth, Math.max(6, Math.round(idealTotalManDays / desiredTeamSize)))
+          options.bhxhSafeMode
+            ? Math.min(12, freeDates.length)
+            : Math.min(
+                maxDaysPerMonth,
+                Math.max(isShortBatch ? Math.min(freeDates.length, 4) : 6, Math.round(idealTotalManDays / desiredTeamSize))
+              )
         );
 
         // Spread selected dates evenly across freeDates for realistic attendance sheet
@@ -647,7 +830,12 @@ export function runDeterministicDistribution(
               unitPrice: wi.unitPrice,
             }))
           : undefined;
-      const workItems = allocateWorkItemsToBudget(batchBudget, seedWorkItems, bIdx + originalIndex);
+      const workItems = allocateWorkItemsToBudget(
+        batchBudget,
+        seedWorkItems,
+        bIdx + originalIndex,
+        resolveIndustryMode(company)
+      );
 
       newBatches.push({
         id: makeId('batch'),
@@ -693,6 +881,10 @@ export function analyzeRisks(
 ): RiskAlert[] {
   const alerts: RiskAlert[] = [];
   const workerMap = new Map(workers.map((w) => [w.id, w]));
+  const industryMode = resolveIndustryMode(company);
+  const allocationStyle = resolveAllocationStyle(company);
+  const labels = getIndustryLabels(industryMode, allocationStyle);
+  const rateBounds = getDailyRateRange(industryMode);
 
   // 1. Annual budget reconciliation check
   const totalProjectBudget = plan.projects.reduce((s, p) => s + Math.round(p.allocatedBudget), 0);
@@ -701,9 +893,9 @@ export function analyzeRisks(
       id: 'risk-annual-mismatch',
       severity: 'ERROR',
       code: 'ERR_BUDGET_MISMATCH',
-      title: 'Tổng quỹ công trình chưa khớp Kế hoạch năm',
-      detail: `Tổng phân bổ các công trình là ${totalProjectBudget.toLocaleString('vi-VN')} đ, lệch ${(totalProjectBudget - plan.targetAnnualBudget).toLocaleString('vi-VN')} đ so với mục tiêu năm (${plan.targetAnnualBudget.toLocaleString('vi-VN')} đ).`,
-      suggestion: 'Nhấn "Tự động rải chi phí" hoặc điều chỉnh ngân sách công trình để khớp chính xác 0 đ chênh lệch.',
+      title: `Tổng quỹ ${labels.entityPlural.toLowerCase()} chưa khớp Kế hoạch năm`,
+      detail: `Tổng phân bổ các ${labels.entityPlural.toLowerCase()} là ${totalProjectBudget.toLocaleString('vi-VN')} đ, lệch ${(totalProjectBudget - plan.targetAnnualBudget).toLocaleString('vi-VN')} đ so với mục tiêu năm (${plan.targetAnnualBudget.toLocaleString('vi-VN')} đ).`,
+      suggestion: 'Nhấn "Tự động rải chi phí" hoặc điều chỉnh ngân sách để khớp chính xác 0 đ chênh lệch.',
     });
   }
 
@@ -714,7 +906,7 @@ export function analyzeRisks(
     Map<string, Array<{ projectCode: string; batchNumber: number; projectId: string; batchId: string }>>
   >();
 
-  // Track annual gross & CK08 usage per worker
+  // Track annual gross & CK08 usage & daily rate anomalies per worker
   const annualStats = new Map<
     string,
     {
@@ -722,6 +914,7 @@ export function analyzeRisks(
       taxTotal: number;
       usedCk08: boolean;
       monthlyDays: Map<string, number>;
+      rateOutliers: Array<{ projectCode: string; batchNumber: number; avgRate: number }>;
     }
   >();
 
@@ -733,9 +926,9 @@ export function analyzeRisks(
         id: `risk-leader-${project.id}`,
         severity: 'ERROR',
         code: 'ERR_NO_TEAM_LEADER',
-        title: `Công trình ${project.code} chưa chọn Tổ trưởng đại diện ký`,
-        detail: `Hợp đồng giao khoán ${project.contractNumber} không có thông tin Tổ trưởng đứng tên đại diện tổ đội.`,
-        suggestion: 'Vào mục Công trình và chọn một công nhân làm Tổ trưởng đại diện ký hợp đồng.',
+        title: `${labels.entitySingular} ${project.code} chưa chọn ${labels.leaderLabel} đại diện ký`,
+        detail: `Hồ sơ giao khoán ${project.contractNumber} không có thông tin ${labels.leaderLabel} đứng tên đại diện ${labels.crewLabel}.`,
+        suggestion: `Vào mục ${labels.entityPlural} và chọn một nhân sự làm ${labels.leaderLabel} đại diện ký hợp đồng.`,
         projectId: project.id,
       });
     }
@@ -877,6 +1070,7 @@ export function analyzeRisks(
             taxTotal: 0,
             usedCk08: false,
             monthlyDays: new Map(),
+            rateOutliers: [],
           });
         }
         const st = annualStats.get(w.id)!;
@@ -888,6 +1082,17 @@ export function analyzeRisks(
         for (const iso of alloc.workDates) {
           const ym = iso.slice(0, 7);
           st.monthlyDays.set(ym, (st.monthlyDays.get(ym) ?? 0) + 1);
+        }
+        const effectiveDays = alloc.workDates.length > 0 ? alloc.workDates.length : alloc.workDays;
+        if (effectiveDays > 0 && alloc.grossAmount > 0) {
+          const avgRate = Math.round(alloc.grossAmount / effectiveDays);
+          if (avgRate < rateBounds.min || avgRate > rateBounds.max) {
+            st.rateOutliers.push({
+              projectCode: project.code,
+              batchNumber: batch.batchNumber,
+              avgRate,
+            });
+          }
         }
 
         // Check CK08 requires personal MST
@@ -945,8 +1150,41 @@ export function analyzeRisks(
       });
     }
 
+    // Base daily rate benchmark check per industry mode
+    if (
+      w.isActive &&
+      (w.baseDailyRate < rateBounds.min || w.baseDailyRate > rateBounds.max)
+    ) {
+      alerts.push({
+        id: `risk-base-rate-${w.id}`,
+        severity: 'WARNING',
+        code: 'WARN_DAILY_RATE_OUT_OF_RANGE',
+        title: `Đơn giá ngày công nền ngoài khung ${labels.isInstallation ? 'lắp đặt' : 'xây dựng'}: ${w.fullName}`,
+        detail: `${w.code} - ${w.fullName} có đơn giá công nền ${w.baseDailyRate.toLocaleString('vi-VN')} đ/công, nằm ngoài khung tham chiếu ngành ${labels.modeName} (${rateBounds.min.toLocaleString('vi-VN')} đ – ${rateBounds.max.toLocaleString('vi-VN')} đ/công).`,
+        suggestion: `Điều chỉnh đơn giá ngày công về khung ${rateBounds.min.toLocaleString('vi-VN')} – ${rateBounds.max.toLocaleString('vi-VN')} đ/công hoặc lưu giải trình tay nghề kỹ thuật cao.`,
+        workerId: w.id,
+      });
+    }
+
     const st = annualStats.get(w.id);
     if (!st) continue;
+
+    // Effective average daily rate in batches outside industry benchmark
+    if (st.rateOutliers.length > 0) {
+      const sample = st.rateOutliers
+        .slice(0, 3)
+        .map((o) => `${o.projectCode}-Đ${o.batchNumber}: ${o.avgRate.toLocaleString('vi-VN')} đ/công`)
+        .join('; ');
+      alerts.push({
+        id: `risk-eff-rate-${w.id}`,
+        severity: 'WARNING',
+        code: 'WARN_DAILY_RATE_OUT_OF_RANGE',
+        title: `Đơn giá bình quân/công ngoài khung chuẩn (${st.rateOutliers.length} đợt): ${w.fullName}`,
+        detail: `Thu nhập chia số ngày công thực tế của ${w.fullName} nằm ngoài ngưỡng hợp lý ${rateBounds.min.toLocaleString('vi-VN')} đ – ${rateBounds.max.toLocaleString('vi-VN')} đ/công (${sample}${st.rateOutliers.length > 3 ? '...' : ''}).`,
+        suggestion: 'Bổ sung thêm nhân sự tham gia hoặc tăng/giảm số ngày công trong đợt để đơn giá bình quân nằm trong khung tham chiếu ngành.',
+        workerId: w.id,
+      });
+    }
 
     // CK08 over annual pit deduction threshold
     if (st.usedCk08 && st.grossTotal > company.pitDeductionAnnual) {

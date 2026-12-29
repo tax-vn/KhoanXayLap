@@ -21,6 +21,7 @@ import {
   AccountingStandard,
   Company,
   ConstructionProject,
+  ExpenseAccount,
   FiscalPlanSnapshot,
   ProjectBatch,
   Worker,
@@ -32,9 +33,15 @@ import {
   AutoDistributeOptions,
   buildProjectBatchesTimeline,
   distributeExactInteger,
+  generateShortInstallationOrders,
   makeId,
   runDeterministicDistribution,
 } from './engine/deterministicEngine';
+import {
+  getIndustryLabels,
+  resolveAllocationStyle,
+  resolveIndustryMode,
+} from './utils/industryTerminology';
 import { createInitialDemoWorkspace } from './data/demoData';
 import {
   CleanupReport,
@@ -578,6 +585,63 @@ export default function App() {
     });
   };
 
+  const handleUpdateCompanyConfig = (patch: Partial<Company>) => {
+    const nextCompany: Company = {
+      ...activeCompany,
+      ...patch,
+    };
+    updateActiveCompanyData(nextCompany, activeWorkers, activePlan);
+    if (patch.industryMode) {
+      notify(
+        patch.industryMode === 'LAP_DAT'
+          ? 'Đã chuyển sang chế độ Lắp đặt thiết bị / Cơ điện (Khung công 400k–850k, thư viện & mẫu Word lắp đặt).'
+          : 'Đã chuyển sang chế độ Xây dựng & Thi công công trình (Khung công 300k–650k).'
+      );
+    } else if (patch.allocationStyle) {
+      notify(
+        patch.allocationStyle === 'DON_HANG_NGAN_NGAY'
+          ? 'Đã chọn phân bổ theo Đơn hàng lắp đặt ngắn ngày (8–24 đơn/năm, kèm Hợp đồng nguyên tắc + Phiếu giao việc).'
+          : 'Đã chọn phân bổ theo Công trình dài ngày (3–4 dự án/năm).'
+      );
+    }
+  };
+
+  const handleGenerateShortOrders = (orderCount: number) => {
+    if (activePlan.isLocked) {
+      notify('Kế hoạch năm đang chốt sổ. Vui lòng mở khóa trước khi khởi tạo đơn hàng.');
+      return;
+    }
+    if (activeWorkers.filter((w) => w.isActive).length === 0) {
+      notify('Cần ít nhất 1 kỹ thuật viên / công nhân đang hoạt động để phân bổ đơn hàng.');
+      return;
+    }
+    const previous = workspace;
+    const nextCompany: Company = {
+      ...activeCompany,
+      allocationStyle: 'DON_HANG_NGAN_NGAY',
+    };
+    const shortOrders = generateShortInstallationOrders(
+      nextCompany,
+      activeWorkers,
+      activePlan.targetAnnualBudget,
+      orderCount
+    );
+    const seedPlan: FiscalPlanSnapshot = {
+      ...activePlan,
+      projects: shortOrders,
+    };
+    const distributed = runDeterministicDistribution(nextCompany, activeWorkers, seedPlan, {
+      preserveProjectBudgets: true,
+      bhxhSafeMode: true,
+      respectAnnualPitCap: true,
+    });
+    updateActiveCompanyData(nextCompany, activeWorkers, distributed);
+    notify(
+      `Đã khởi tạo ${shortOrders.length} đơn hàng lắp đặt ngắn ngày (2–7 công/đơn), khớp 100% quỹ năm và chống trùng ngày công theo CCCD.`,
+      previous
+    );
+  };
+
   const handleToggleLock = () => {
     const nextLocked = !activePlan.isLocked;
     updateActiveCompanyData(activeCompany, activeWorkers, {
@@ -743,11 +807,12 @@ export default function App() {
     templates: Array<{ name: string; unit: string; unitPrice: number }>
   ) => {
     const previous = workspace;
+    const mode = resolveIndustryMode(activeCompany);
     const nextProjects = activePlan.projects.map((p) => {
       if (p.id !== projectId) return p;
       const nextBatches = p.batches.map((b, idx) => ({
         ...b,
-        workItems: allocateWorkItemsToBudget(b.budgetAmount, templates, idx),
+        workItems: allocateWorkItemsToBudget(b.budgetAmount, templates, idx, mode),
       }));
       return { ...p, batches: nextBatches };
     });
@@ -871,8 +936,23 @@ export default function App() {
     notify('Đã khôi phục bộ dữ liệu mẫu năm 2026 cân bằng chuẩn 100%.', previous);
   };
 
-  const getNavLabel = (item: (typeof NAV_ITEMS)[number]) =>
-    item.id === 'ai-access' ? (isSuperAdmin ? 'Phân quyền AI' : 'Quyền dùng AI') : item.label;
+  const activeIndustryLabels = getIndustryLabels(
+    resolveIndustryMode(activeCompany),
+    resolveAllocationStyle(activeCompany)
+  );
+
+  const getNavLabel = (item: (typeof NAV_ITEMS)[number]) => {
+    if (item.id === 'ai-access') return isSuperAdmin ? 'Phân quyền AI' : 'Quyền dùng AI';
+    if (item.id === 'workers' && activeIndustryLabels.isInstallation) {
+      return 'Kỹ thuật viên & Tổ lắp đặt';
+    }
+    if (item.id === 'projects' && activeIndustryLabels.isInstallation) {
+      return activeIndustryLabels.isShortOrders
+        ? 'Đơn hàng lắp đặt & Hạng mục'
+        : 'Công trình lắp đặt & Hạng mục';
+    }
+    return item.label;
+  };
 
   const currentNavItem = NAV_ITEMS.find((n) => n.id === activeTab);
   const currentNavLabel = currentNavItem ? getNavLabel(currentNavItem) : '';
@@ -1127,7 +1207,9 @@ export default function App() {
               company={activeCompany}
               workers={activeWorkers}
               plan={activePlan}
+              onUpdateCompanyConfig={handleUpdateCompanyConfig}
               onUpdatePlanConfig={handleUpdatePlanConfig}
+              onGenerateShortOrders={handleGenerateShortOrders}
               onRunDistribute={handleRunDistribute}
               onToggleLock={handleToggleLock}
               onNavigate={(t) => setActiveTab(t)}
@@ -1162,6 +1244,7 @@ export default function App() {
                   onAddProjectsBulk={handleAddProjectsBulk}
                   onDeleteProject={handleDeleteProject}
                   onApplyTemplatesToProject={handleApplyTemplatesToProject}
+                  onGenerateShortOrders={handleGenerateShortOrders}
                 />
               )}
 
@@ -1199,6 +1282,13 @@ export default function App() {
                   onChangeAccountingStandard={(standard: AccountingStandard) =>
                     updateActiveCompanyData(
                       { ...activeCompany, accountingStandard: standard },
+                      activeWorkers,
+                      activePlan
+                    )
+                  }
+                  onChangeExpenseAccount={(expenseAccount: ExpenseAccount) =>
+                    updateActiveCompanyData(
+                      { ...activeCompany, expenseAccount },
                       activeWorkers,
                       activePlan
                     )

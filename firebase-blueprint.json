@@ -116,6 +116,21 @@
           "enum": ["TT133", "TT99"],
           "description": "Vietnamese accounting standard (TT133 or TT99)."
         },
+        "industryMode": {
+          "type": "string",
+          "enum": ["XAY_DUNG", "LAP_DAT"],
+          "description": "Industry specialization mode (Construction or Equipment Installation)."
+        },
+        "allocationStyle": {
+          "type": "string",
+          "enum": ["CONG_TRINH_DAI_NGAY", "DON_HANG_NGAN_NGAY"],
+          "description": "Budget allocation style (long-term projects or short-term installation orders)."
+        },
+        "expenseAccount": {
+          "type": "string",
+          "enum": ["154", "641"],
+          "description": "Output expense account for MISA/AMIS accounting export (TK 154 or TK 641)."
+        },
         "planId": {
           "type": "string",
           "minLength": 1,
@@ -171,6 +186,9 @@
         "fiscalYear",
         "pitDeductionAnnual",
         "accountingStandard",
+        "industryMode",
+        "allocationStyle",
+        "expenseAccount",
         "planId",
         "targetAnnualBudget",
         "defaultTaxMethod",
