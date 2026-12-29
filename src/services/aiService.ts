@@ -1,4 +1,5 @@
 import { auth } from '../firebase';
+import type { IndustryMode } from '../types/schema';
 
 export interface OcrWorkerCandidate {
   fullName: string;
@@ -38,6 +39,20 @@ async function parseJsonSafe(res: Response): Promise<Record<string, unknown> | n
   }
 }
 
+function buildNonJsonErrorMessage(res: Response, fallbackHint: string): string {
+  const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+  if (host.endsWith('.github.io')) {
+    return `Bạn đang mở bản tĩnh GitHub Pages (${host}) nên không có máy chủ API cho AI. Hãy mở đúng đường link Cloudflare Workers hoặc AI Studio để dùng AI, hoặc ${fallbackHint}.`;
+  }
+  if (res.status === 404 || res.status === 405) {
+    return `Đường dẫn API AI không tồn tại trên máy chủ hiện tại (HTTP ${res.status}). Nếu bạn triển khai trên Cloudflare, hãy kiểm tra Worker đang chạy đúng mã nguồn (không phải chế độ static-only) và đã đồng bộ mã mới nhất; hoặc ${fallbackHint}.`;
+  }
+  if (res.status === 504 || res.status === 502 || res.status === 524) {
+    return `Máy chủ AI phản hồi quá thời gian chờ (HTTP ${res.status}). Vui lòng nhấn thử lại sau vài giây.`;
+  }
+  return `Máy chủ AI trả về định dạng không hợp lệ (HTTP ${res.status}). Vui lòng tải lại trang (Ctrl+F5) và thử lại, hoặc ${fallbackHint}.`;
+}
+
 function fileToBase64(file: File): Promise<{ mimeType: string; data: string; fileName: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -66,9 +81,7 @@ export async function ocrCccdBatch(files: File[]): Promise<OcrWorkerCandidate[]>
   });
   const data = await parseJsonSafe(res);
   if (!data) {
-    throw new Error(
-      'Tính năng quét ảnh CCCD bằng AI chỉ hoạt động khi có máy chủ API (không hỗ trợ trên trang tĩnh GitHub Pages). Vui lòng dùng nút "Nhập mẫu Excel" hoặc nhập thủ công.'
-    );
+    throw new Error(buildNonJsonErrorMessage(res, 'dùng nút "Nhập mẫu Excel" hoặc nhập thủ công'));
   }
   if (!res.ok) {
     throw new Error(String(data.error || 'Lỗi khi quét CCCD qua AI.'));
@@ -79,18 +92,19 @@ export async function ocrCccdBatch(files: File[]): Promise<OcrWorkerCandidate[]>
 export async function suggestWorkItemsAI(
   projectName: string,
   location: string,
-  budget: number
+  budget: number,
+  industryMode: IndustryMode = 'XAY_DUNG'
 ): Promise<SuggestedWorkItem[]> {
   const headers = await getAiAuthHeaders();
   const res = await fetch('/api/ai/suggest-work-items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ projectName, location, budget }),
+    body: JSON.stringify({ projectName, location, budget, industryMode }),
   });
   const data = await parseJsonSafe(res);
   if (!data) {
     throw new Error(
-      'Tính năng gợi ý hạng mục bằng AI chỉ hoạt động khi có máy chủ API (không hỗ trợ trên trang tĩnh GitHub Pages). Hãy chọn trực tiếp từ Thư viện hạng mục xây dựng hoặc dùng nút "Nhập HM (.xlsx)".'
+      buildNonJsonErrorMessage(res, 'chọn trực tiếp từ Thư viện hạng mục hoặc dùng nút "Nhập HM (.xlsx)"')
     );
   }
   if (!res.ok) {

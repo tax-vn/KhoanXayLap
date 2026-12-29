@@ -1,11 +1,17 @@
 import { WorkItemTemplate } from '../types/schema';
 
-export const WORK_ITEM_CATEGORY_LABELS: Record<WorkItemTemplate['category'], string> = {
+export type ConstructionWorkCategory = 'PHAN_THO' | 'HOAN_THIEN' | 'MEP' | 'HA_TANG' | 'CAI_TAO';
+
+export const CONSTRUCTION_CATEGORY_LABELS: Record<ConstructionWorkCategory, string> = {
   PHAN_THO: 'Phần thô & Kết cấu',
   HOAN_THIEN: 'Hoàn thiện & Ốp lát',
   MEP: 'Điện nước (MEP)',
   HA_TANG: 'Hạ tầng & San lấp',
   CAI_TAO: 'Cải tạo & Phá dỡ',
+};
+
+export const WORK_ITEM_CATEGORY_LABELS: Record<WorkItemTemplate['category'], string> = {
+  ...CONSTRUCTION_CATEGORY_LABELS,
   CO_KHI: 'Lắp đặt cơ khí & Máy móc',
   TU_DIEN: 'Đấu nối tủ điện & Điều khiển',
   DAY_ONG: 'Đi dây, cáp & Đường ống',

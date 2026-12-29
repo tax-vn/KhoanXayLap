@@ -16,7 +16,7 @@ import {
   Worker,
   WorkItemTemplate,
 } from '../types/schema';
-import { WORK_ITEM_CATEGORY_LABELS, WORK_ITEM_LIBRARY } from '../data/workItemLibrary';
+import { CONSTRUCTION_CATEGORY_LABELS, WORK_ITEM_LIBRARY } from '../data/workItemLibrary';
 import {
   DEFAULT_INSTALLATION_ITEMS,
   INSTALLATION_CATEGORY_LABELS,
@@ -176,7 +176,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       const items = await suggestWorkItemsAI(
         catalogProject.name,
         catalogProject.location,
-        catalogProject.allocatedBudget
+        catalogProject.allocatedBudget,
+        industryMode
       );
       if (items.length > 0) {
         setSelectedTemplates(items);
@@ -694,7 +695,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     Object.keys(
                       catalogLibraryTab === 'LAP_DAT'
                         ? INSTALLATION_CATEGORY_LABELS
-                        : WORK_ITEM_CATEGORY_LABELS
+                        : CONSTRUCTION_CATEGORY_LABELS
                     ) as WorkItemTemplate['category'][]
                   ).map((cat) => (
                     <button
@@ -709,7 +710,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     >
                       {catalogLibraryTab === 'LAP_DAT'
                         ? INSTALLATION_CATEGORY_LABELS[cat as keyof typeof INSTALLATION_CATEGORY_LABELS]
-                        : WORK_ITEM_CATEGORY_LABELS[cat as keyof typeof WORK_ITEM_CATEGORY_LABELS]}
+                        : CONSTRUCTION_CATEGORY_LABELS[cat as keyof typeof CONSTRUCTION_CATEGORY_LABELS]}
                     </button>
                   ))}
                 </div>

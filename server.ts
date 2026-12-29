@@ -20,6 +20,17 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+function parseJsonArraySafe(raw: string | undefined): unknown[] {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return [];
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const parsed = JSON.parse(unfenced);
+  return Array.isArray(parsed) ? parsed : [];
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '25mb' }));
@@ -83,7 +94,7 @@ async function startServer() {
         input: contentBlocks,
         system_instruction:
           'Bạn là chuyên gia OCR giấy tờ tùy thân Việt Nam cho kế toán doanh nghiệp xây dựng. Luôn trả về đúng JSON theo schema, chính xác từng chữ số CCCD 12 số và dấu tiếng Việt.',
-        generation_config: { thinking_level: 'low' },
+        generation_config: { thinking_level: 'minimal' },
         store: false,
         response_format: {
           type: 'text',
@@ -105,9 +116,8 @@ async function startServer() {
         },
       });
 
-      const raw = interaction.output_text?.trim() || '[]';
-      const parsed = JSON.parse(raw);
-      res.json({ workers: Array.isArray(parsed) ? parsed : [] });
+      const workers = parseJsonArraySafe(interaction.output_text);
+      res.json({ workers });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định khi đọc CCCD.';
       res.status(500).json({ error: `Không thể đọc ảnh CCCD qua AI: ${message}` });
@@ -131,22 +141,30 @@ async function startServer() {
     }
 
     try {
-      const { projectName, location, budget } = req.body as {
+      const { projectName, location, budget, industryMode } = req.body as {
         projectName?: string;
         location?: string;
         budget?: number;
+        industryMode?: 'XAY_DUNG' | 'LAP_DAT';
       };
       if (!projectName?.trim()) {
-        res.status(400).json({ error: 'Vui lòng nhập tên công trình trước khi gợi ý hạng mục.' });
+        res.status(400).json({ error: 'Vui lòng nhập tên công trình/đơn hàng trước khi gợi ý hạng mục.' });
         return;
       }
 
+      const isInstall = industryMode === 'LAP_DAT';
+      const promptInput = isInstall
+        ? `Hãy gợi ý 6 hạng mục NHÂN CÔNG giao khoán LẮP ĐẶT thiết bị / cơ điện / hệ thống thực tế cho đơn hàng: "${projectName}" tại "${location || 'Việt Nam'}" với quy mô quỹ nhân công khoảng ${Number(budget || 50_000_000).toLocaleString('vi-VN')} đồng. Đơn giá chỉ tính phần NHÂN CÔNG lắp đặt, đấu nối, căn chỉnh chạy thử theo mặt bằng thị trường Việt Nam năm 2025-2026 (đồng/đơn vị, bội số 1.000 đ).`
+        : `Hãy gợi ý 6 hạng mục NHÂN CÔNG giao khoán thi công thực tế cho công trình: "${projectName}" tại "${location || 'Việt Nam'}" với quy mô quỹ nhân công khoảng ${Number(budget || 200_000_000).toLocaleString('vi-VN')} đồng. Đơn giá chỉ tính phần NHÂN CÔNG khoán theo mặt bằng thị trường xây dựng Việt Nam năm 2025-2026 (đồng/đơn vị, bội số 1.000 đ).`;
+      const sysInstruction = isInstall
+        ? 'Bạn là kỹ sư cơ điện - lắp đặt thiết bị và kế toán doanh nghiệp Việt Nam. Luôn trả về tên hạng mục chuẩn hồ sơ nghiệm thu thuế (bắt đầu bằng "Nhân công lắp đặt..." hoặc "Nhân công đấu nối/căn chỉnh..."), đơn vị tính chuẩn (bộ, cụm thiết bị, hệ thống, điểm lắp, mét dài) và đơn giá nhân công thực tế hợp lý.'
+        : 'Bạn là kỹ sư dự toán và kế toán xây dựng Việt Nam. Luôn trả về tên hạng mục chuẩn hồ sơ nghiệm thu thuế (bắt đầu bằng "Nhân công..."), đơn vị tính chuẩn (m2, m3, md, kg, bộ, gói) và đơn giá nhân công thực tế hợp lý.';
+
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
-        input: `Hãy gợi ý 6 hạng mục NHÂN CÔNG giao khoán thi công thực tế cho công trình: "${projectName}" tại "${location || 'Việt Nam'}" với quy mô quỹ nhân công khoảng ${Number(budget || 200_000_000).toLocaleString('vi-VN')} đồng. Đơn giá chỉ tính phần NHÂN CÔNG khoán theo mặt bằng thị trường xây dựng Việt Nam năm 2025-2026 (đồng/đơn vị, bội số 1.000 đ).`,
-        system_instruction:
-          'Bạn là kỹ sư dự toán và kế toán xây dựng Việt Nam. Luôn trả về tên hạng mục chuẩn hồ sơ nghiệm thu thuế (bắt đầu bằng "Nhân công..."), đơn vị tính chuẩn (m2, m3, md, kg, bộ, gói) và đơn giá nhân công thực tế hợp lý.',
-        generation_config: { thinking_level: 'low' },
+        input: promptInput,
+        system_instruction: sysInstruction,
+        generation_config: { thinking_level: 'minimal' },
         store: false,
         response_format: {
           type: 'text',
@@ -156,8 +174,13 @@ async function startServer() {
             items: {
               type: 'object',
               properties: {
-                name: { type: 'string', description: 'Tên hạng mục nhân công thi công chi tiết' },
-                unit: { type: 'string', description: 'Đơn vị tính (m2, m3, md, kg, bộ, gói)' },
+                name: { type: 'string', description: 'Tên hạng mục nhân công chi tiết' },
+                unit: {
+                  type: 'string',
+                  description: isInstall
+                    ? 'Đơn vị tính (bộ, cụm thiết bị, hệ thống, điểm lắp, mét dài)'
+                    : 'Đơn vị tính (m2, m3, md, kg, bộ, gói)',
+                },
                 unitPrice: { type: 'integer', description: 'Đơn giá nhân công thị trường (VND)' },
               },
               required: ['name', 'unit', 'unitPrice'],
@@ -166,9 +189,8 @@ async function startServer() {
         },
       });
 
-      const raw = interaction.output_text?.trim() || '[]';
-      const parsed = JSON.parse(raw);
-      res.json({ items: Array.isArray(parsed) ? parsed : [] });
+      const items = parseJsonArraySafe(interaction.output_text);
+      res.json({ items });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định khi gợi ý hạng mục.';
       res.status(500).json({ error: `Không thể gợi ý hạng mục qua AI: ${message}` });
