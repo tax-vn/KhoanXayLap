@@ -1,5 +1,5 @@
 {
-  "name": "xaylap-khoan-pro",
+  "name": "khoanxaylap",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],
